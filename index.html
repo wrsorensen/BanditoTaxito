@@ -1349,6 +1349,13 @@
       margin-top: 14px;
     }
 
+    .export-actions a.btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      text-decoration: none;
+    }
+
     .settings-status-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2587,6 +2594,15 @@
           <div class="settings-status-card"><div class="settings-status-label">Offline Queue</div><div class="settings-status-value" id="settingsQueueValue">0 waiting</div></div>
         </div>
         <div class="settings-actions"><button class="btn secondary" type="button" onclick="syncQueueFromSettings()">Sync Queue Now</button></div>
+        <p class="settings-note">Download your records as spreadsheet files (CSV) for your CPA or your own backup.</p>
+        <div class="settings-actions export-actions">
+          <a class="btn secondary" href="/api/export?table=work_log">Work Log</a>
+          <a class="btn secondary" href="/api/export?table=mileage">Mileage</a>
+          <a class="btn secondary" href="/api/export?table=receipts">Receipts</a>
+          <a class="btn secondary" href="/api/export?table=notes">Notes &amp; Photos</a>
+          <a class="btn secondary" href="/api/export?table=tax_notes">Tax Notes</a>
+        </div>
+        <p class="settings-note" id="settingsSignedInAs"></p>
       </section>
 
       <section class="settings-panel hidden" data-settings-panel="feedback">
@@ -2694,7 +2710,9 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyM4acSDZT7L6q_I7UQDfMc4xZiCFGXlw9B9pPPawGQSQtTCvtQZFNxbsAQ3z7vFBcPVQ/exec';
+    // v1.1.0: backend is the Cloudflare Worker on this same site (sign-in by Cloudflare Access).
+    const API_URL = '/api';
+    const API_LOGIN_URL = '/api/login';
     const QUEUE_KEY = 'banditoTaxitoQueue_v020';
     const SESSION_KEY = 'banditoTaxitoActiveSession_v020';
     const MILEAGE_SESSION_KEY = 'banditoTaxitoActiveMileage_v102';
@@ -2703,7 +2721,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.0.4';
+    const UI_VERSION = 'v1.1.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -2769,10 +2787,13 @@
         .then(function(data) {
           appState = data || appState;
           backendOkay = true;
+          const signedInEl = document.getElementById('settingsSignedInAs');
+          if (signedInEl && appState.email) signedInEl.textContent = 'Signed in as ' + appState.email + '.';
           updateOnlineStatus();
           updateSettingsSummaries();
           renderClients(appState.clients || []);
           applyDefaultSettings();
+          reconcileWorkSession(appState.activeSessions || {});
           renderWeeklyReview(appState.weeklyReview || {});
         })
         .catch(function(err) {
@@ -2789,93 +2810,64 @@
         });
     }
 
-    function apiGet(action, params) {
-      params = params || {};
-      return new Promise(function(resolve, reject) {
-        const callbackName = '__btApiCallback_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
-        const script = document.createElement('script');
-        const query = new URLSearchParams(Object.assign({}, params, {
-          action: action,
-          callback: callbackName,
-          _: Date.now()
-        }));
-        const timeoutMs = action === 'reportData' ? 20000 : 12000;
-        const timeout = window.setTimeout(function() {
-          cleanup();
-          reject(new Error('Backend timed out'));
-        }, timeoutMs);
+    // Sends the user to sign in when the session is missing or expired.
+    let signInRedirectStarted = false;
+    function goSignIn() {
+      if (signInRedirectStarted) return;
+      signInRedirectStarted = true;
+      toast('Please sign in to continue.');
+      window.setTimeout(function() { window.location.href = API_LOGIN_URL; }, 600);
+    }
 
-        function cleanup() {
-          window.clearTimeout(timeout);
-          try { delete window[callbackName]; } catch (err) { window[callbackName] = undefined; }
-          if (script && script.parentNode) script.parentNode.removeChild(script);
+    function apiFetch(method, action, data, timeoutMs) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(function() { controller.abort(); }, timeoutMs || 15000) : null;
+      let url = API_URL;
+      const options = {
+        method: method,
+        credentials: 'same-origin',
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      };
+      if (method === 'GET') {
+        url += '?' + new URLSearchParams(Object.assign({}, data || {}, { action: action })).toString();
+      } else {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify({ action: action, payload: data || {} });
+      }
+      return fetch(url, options).then(function(res) {
+        if (timer) window.clearTimeout(timer);
+        if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
+          goSignIn();
+          const authErr = new Error('Sign in required');
+          authErr.needsSignIn = true;
+          throw authErr;
         }
-
-        window[callbackName] = function(data) {
-          cleanup();
-          if (data && data.ok === false) reject(new Error(data.message || 'Backend error'));
-          else resolve(data || {});
-        };
-
-        script.onerror = function() {
-          cleanup();
-          reject(new Error('Backend script load failed'));
-        };
-        script.src = GAS_API_URL + '?' + query.toString();
-        document.head.appendChild(script);
+        return res.json().catch(function() { return { ok: false, message: 'Bad response from server' }; }).then(function(body) {
+          if (!body || body.ok === false) {
+            const err = new Error((body && body.message) || 'Backend error');
+            err.serverRejected = res.status >= 400 && res.status < 500;
+            throw err;
+          }
+          return body;
+        });
+      }, function(err) {
+        if (timer) window.clearTimeout(timer);
+        throw err && err.name === 'AbortError' ? new Error('Backend timed out') : err;
       });
+    }
+
+    function apiGet(action, params) {
+      return apiFetch('GET', action, params || {}, action === 'reportData' ? 20000 : 15000);
     }
 
     function postToGas(action, payload) {
-      return new Promise(function(resolve) {
-        const frameName = 'btGasPostFrame_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
-        const iframe = document.createElement('iframe');
-        iframe.name = frameName;
-        iframe.style.display = 'none';
-
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = GAS_API_URL;
-        form.target = frameName;
-        form.style.display = 'none';
-
-        addHidden(form, 'action', action);
-        addHidden(form, 'payload', JSON.stringify(payload || {}));
-
-        document.body.appendChild(iframe);
-        document.body.appendChild(form);
-        form.submit();
-
-        window.setTimeout(function() {
-          if (form.parentNode) form.parentNode.removeChild(form);
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-          resolve({ ok: true, sent: true });
-        }, 1200);
-      });
+      return apiFetch('POST', action, payload || {}, 30000);
     }
 
     function postLongRunningToGas(action, payload) {
-      const frameName = 'btGasLongFrame_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
-      const iframe = document.createElement('iframe');
-      iframe.name = frameName;
-      iframe.style.display = 'none';
-
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = GAS_API_URL;
-      form.target = frameName;
-      form.style.display = 'none';
-
-      addHidden(form, 'action', action);
-      addHidden(form, 'payload', JSON.stringify(payload || {}));
-      document.body.appendChild(iframe);
-      document.body.appendChild(form);
-      form.submit();
-
-      window.setTimeout(function() {
-        if (form.parentNode) form.parentNode.removeChild(form);
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 90000);
+      apiFetch('POST', action, payload || {}, 90000).catch(function(err) { console.error(err); });
     }
 
     function addHidden(form, name, value) {
@@ -3340,7 +3332,9 @@
         return;
       }
 
+      payload._serverSynced = false;
       localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+      pushWorkSessionToServer();
       renderActiveSession();
       renderWeeklyReview(appState.weeklyReview || {});
       toast('Work session started. V\u00e1monos.');
@@ -3375,8 +3369,9 @@
         return;
       }
 
-      submitOrQueue('workLog', payload, 'Work log sent.');
+      submitOrQueue('workLog', payload, 'Work log saved.');
       localStorage.removeItem(SESSION_KEY);
+      dropWorkSessionOnServer();
       renderActiveSession();
       renderWeeklyReview(appState.weeklyReview || {});
       clearEndForm();
@@ -3635,17 +3630,37 @@
         return;
       }
 
+      ensureClientId(type, payload);
       postToGas('save', { type: type, payload: payload })
         .then(function() {
-          toast(successMessage || 'Sent to backend.');
+          toast(successMessage || 'Saved.');
           window.setTimeout(refreshWeeklyReview, 3000);
           if (!document.getElementById('logbookView').classList.contains('hidden')) window.setTimeout(refreshLogbook, 3500);
         })
         .catch(function(err) {
+          console.error(err);
+          if (err && err.needsSignIn) {
+            queueItem(type, payload);
+            return;
+          }
+          if (err && err.serverRejected) {
+            toast('Not saved: ' + err.message);
+            return;
+          }
           queueItem(type, payload);
           toast('Send failed. Added to offline queue.');
-          console.error(err);
         });
+    }
+
+    // Every record gets its ID on the phone, so a retried save can never make a duplicate.
+    const CLIENT_ID_FIELDS = {
+      workLog: ['entryId', 'WORK'], mileage: ['mileageId', 'MILE'], receipt: ['receiptId', 'RCPT'],
+      notePhoto: ['noteId', 'NOTE'], taxNote: ['taxEventId', 'TAX'], feedback: ['feedbackId', 'FDBK']
+    };
+    function ensureClientId(type, payload) {
+      const field = CLIENT_ID_FIELDS[type];
+      if (field && payload && !payload[field[0]]) payload[field[0]] = makeClientId(field[1]);
+      return payload;
     }
 
     function syncQueue() {
@@ -3662,11 +3677,15 @@
       }
 
       postToGas('syncQueuedItems', queue)
-        .then(function() {
-          localStorage.setItem(QUEUE_KEY, JSON.stringify([]));
+        .then(function(data) {
+          const results = (data && data.results) || [];
+          const leftover = queue.filter(function(item, index) {
+            return !(results[index] && results[index].ok);
+          });
+          localStorage.setItem(QUEUE_KEY, JSON.stringify(leftover));
           updateQueuePill();
           updateSettingsSummaries();
-          toast('Offline queue sent.');
+          toast(leftover.length ? (queue.length - leftover.length) + ' sent, ' + leftover.length + ' still waiting.' : 'Offline queue sent.');
           window.setTimeout(refreshWeeklyReview, 3500);
           if (!document.getElementById('logbookView').classList.contains('hidden')) window.setTimeout(refreshLogbook, 4000);
         })
@@ -3677,6 +3696,7 @@
     }
 
     function queueItem(type, payload) {
+      ensureClientId(type, payload);
       const queue = getQueue();
       queue.push({ type: type, payload: payload, queuedAt: new Date().toISOString() });
       localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
@@ -4699,6 +4719,40 @@
       document.getElementById('clientList').innerHTML = html;
     }
 
+    function pushWorkSessionToServer() {
+      const active = getActiveSession();
+      if (!active) return;
+      const data = Object.assign({}, active);
+      delete data._serverSynced;
+      postToGas('setActiveSession', { kind: 'work', data: data }).then(function() {
+        const current = getActiveSession();
+        if (current && current.startTime === active.startTime) {
+          current._serverSynced = true;
+          localStorage.setItem(SESSION_KEY, JSON.stringify(current));
+        }
+      }).catch(function(err) { console.error(err); });
+    }
+
+    function dropWorkSessionOnServer() {
+      postToGas('clearActiveSession', { kind: 'work' }).catch(function(err) { console.error(err); });
+    }
+
+    // The server copy wins, so a session started on one device shows on another.
+    // A session started while offline (never reached the server) is sent up instead.
+    function reconcileWorkSession(serverSessions) {
+      const server = serverSessions && serverSessions.work;
+      const local = getActiveSession();
+      if (server) {
+        server._serverSynced = true;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(server));
+      } else if (local && local._serverSynced === false) {
+        pushWorkSessionToServer();
+      } else if (local) {
+        localStorage.removeItem(SESSION_KEY);
+      }
+      renderActiveSession();
+    }
+
     function getActiveSession() {
       try {
         return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
@@ -4743,6 +4797,7 @@
     function clearActiveSession() {
       if (!confirm('Clear this work session without saving it? This cannot be undone.')) return;
       localStorage.removeItem(SESSION_KEY);
+      dropWorkSessionOnServer();
       renderActiveSession();
       renderWeeklyReview(appState.weeklyReview || {});
       toast('Active session cleared.');

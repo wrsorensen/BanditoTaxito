@@ -1,6 +1,6 @@
 /**
  * Bandito Taxito API — Cloudflare Worker (Phase 2 backend).
- * API v1.0.0. Replaces the Google Apps Script backend (Code.gs v0.3.18)
+ * API v1.0.1. Replaces the Google Apps Script backend (Code.gs v0.3.18)
  * action for action, so the app only has to change how it calls the server.
  *
  * Data: D1 (env.DB). Files: R2 (env.FILES). Sign-in: Cloudflare Access.
@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.0.0';
+const API_VERSION = 'api-v1.0.1';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -84,6 +84,10 @@ export default {
     try {
       const user = await requireUser(request, env, url);
 
+      // The app sends people here to sign in; Access shows the login page first.
+      if (url.pathname === '/api/login') {
+        return Response.redirect(url.origin + '/', 302);
+      }
       if (url.pathname.startsWith('/api/file/')) {
         return serveFile(env, user, decodeURIComponent(url.pathname.slice('/api/file/'.length)));
       }
