@@ -343,6 +343,47 @@
 
     .active-session .section-title { font-size: 16px; }
 
+    .slim-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      border: 1px solid #b7d5ae;
+      border-radius: 12px;
+      background: #edf7ea;
+    }
+    .slim-banner.hidden { display: none; }
+    .slim-banner-text {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .slim-banner-btn {
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid rgba(156, 47, 34, 0.38);
+      border-radius: 10px;
+      background: rgba(255, 248, 234, 0.95);
+      color: var(--primary-dark);
+      font-size: 13px;
+      font-weight: 900;
+    }
+    .slim-banner-clear {
+      min-height: 34px;
+      min-width: 34px;
+      border: 0;
+      background: transparent;
+      color: #6b6b6b;
+      font-size: 15px;
+    }
+    .work-row.single { grid-template-columns: minmax(0, 1fr); }
+
     .review-card {
       padding: 0;
       overflow: hidden;
@@ -1903,26 +1944,16 @@
     </header>
 
     <main id="homeView">
-      <div id="activeSessionCard" class="card active-session hidden">
-        <div class="section-head">
-          <h2 class="section-title">Active Work Session</h2>
-          <button class="home-btn" onclick="showView('endWorkView')">End Work</button>
-        </div>
-        <div id="activeSessionText" class="tiny"></div>
-        <div class="actions compact-actions">
-          <button class="btn secondary compact" onclick="clearActiveSession()">Clear Session</button>
-        </div>
+      <div id="activeSessionCard" class="slim-banner hidden">
+        <span class="slim-banner-text"><strong>Work</strong> &middot; <span id="activeSessionText"></span></span>
+        <button class="slim-banner-btn" type="button" onclick="openWork()">End Work</button>
+        <button class="slim-banner-clear" type="button" onclick="clearActiveSession()" aria-label="Clear work session">&times;</button>
       </div>
 
-      <div id="activeMileageCard" class="card active-session hidden">
-        <div class="section-head">
-          <h2 class="section-title">Mileage Trip In Progress</h2>
-          <button class="home-btn" onclick="showView('mileageView')">Finish Trip</button>
-        </div>
-        <div id="activeMileageText" class="tiny"></div>
-        <div class="actions compact-actions">
-          <button class="btn secondary compact" onclick="clearActiveMileageSession()">Clear Session</button>
-        </div>
+      <div id="activeMileageCard" class="slim-banner hidden">
+        <span class="slim-banner-text"><strong>Trip</strong> &middot; <span id="activeMileageText"></span></span>
+        <button class="slim-banner-btn" type="button" onclick="showView('mileageView')">Finish Trip</button>
+        <button class="slim-banner-clear" type="button" onclick="clearActiveMileageSession()" aria-label="Clear mileage trip">&times;</button>
       </div>
 
       <div class="dashboard-modules" id="dashboardModules">
@@ -1955,9 +1986,8 @@
           <div class="work-card-head">
             <h2>Work Session</h2>
           </div>
-          <div class="work-row">
-            <button class="work-btn" onclick="showView('startWorkView')"><span class="ui-icon work-icon icon-start-work" aria-hidden="true"></span><span class="work-copy"><span class="work-label">Start Work</span><span class="work-helper">Ride out.</span></span></button>
-            <button class="work-btn end" onclick="showView('endWorkView')"><span class="ui-icon work-icon icon-end-work" aria-hidden="true"></span><span class="work-copy"><span class="work-label">End Work</span><span class="work-helper">Close the trail.</span></span></button>
+          <div class="work-row single">
+            <button class="work-btn" id="workToggleButton" onclick="openWork()"><span class="ui-icon work-icon icon-start-work" aria-hidden="true"></span><span class="work-copy"><span class="work-label" id="workToggleLabel">Start Work</span><span class="work-helper" id="workToggleHelper">Ride out.</span></span></button>
           </div>
         </section>
 
@@ -2045,18 +2075,9 @@
       <input id="startClient" list="clientList" placeholder="Default company/client if set">
       <label>Project / Site</label>
       <input id="startSite" placeholder="Jobsite, plant, unit, location">
-      <div class="row">
-        <div>
-          <label>Work Date</label>
-          <input id="startWorkDate" type="date">
-        </div>
-        <div>
-          <label>Start Time</label>
-          <input id="startTime" type="datetime-local">
-        </div>
-      </div>
-      <label>Start Odometer</label>
-      <input id="startOdometer" inputmode="decimal" placeholder="Optional but recommended">
+      <label>Start Time</label>
+      <input id="startTime" type="datetime-local">
+      <input id="startWorkDate" type="hidden">
       <div class="row">
         <div>
           <label>Pay Type</label>
@@ -2089,26 +2110,9 @@
       <input id="endClient" list="clientList">
       <label>Project / Site</label>
       <input id="endSite">
-      <div class="row">
-        <div>
-          <label>Work Date</label>
-          <input id="endWorkDate" type="date">
-        </div>
-        <div>
-          <label>End Time</label>
-          <input id="endTime" type="datetime-local">
-        </div>
-      </div>
-      <div class="row">
-        <div>
-          <label>Start Odometer</label>
-          <input id="endStartOdometer" inputmode="decimal">
-        </div>
-        <div>
-          <label>End Odometer</label>
-          <input id="endOdometer" inputmode="decimal">
-        </div>
-      </div>
+      <label>End Time</label>
+      <input id="endTime" type="datetime-local">
+      <input id="endWorkDate" type="hidden">
       <div class="row">
         <div>
           <label>Work Span</label>
@@ -2147,7 +2151,7 @@
           <input id="endRate" inputmode="decimal" placeholder="Optional" oninput="updatePayEstimate()">
         </div>
       </div>
-      <div class="estimate-box" id="payEstimateBox">Estimated pay: Ã¢â‚¬â€</div>
+      <div class="estimate-box" id="payEstimateBox">Estimated pay: &mdash;</div>
       <label>Status</label>
       <select id="endStatus">
         <option>Complete</option>
@@ -2155,15 +2159,8 @@
         <option>Delayed</option>
         <option>Issue</option>
       </select>
-      <label>Work Performed</label>
-      <textarea id="workPerformed" placeholder="What got done?"></textarea>
-      <label>Notes</label>
-      <textarea id="endNotes" placeholder="Issues, follow-up, reminders"></textarea>
-      <label>Ready For Report?</label>
-      <select id="readyForReport">
-        <option>No</option>
-        <option>Yes</option>
-      </select>
+      <label>Work Performed / Job Notes</label>
+      <textarea id="workPerformed" placeholder="What got done? Issues, follow-up, reminders (optional)"></textarea>
       <div class="actions">
         <button class="btn" onclick="endWork()">Save Work Log</button>
         <button class="btn secondary" onclick="showView('homeView')">Cancel</button>
@@ -2194,7 +2191,7 @@
             <div class="receipt-ai-title">AI Draft Suggestions</div>
             <div class="tiny">Nothing below is saved until you apply, review, and confirm.</div>
           </div>
-          <div class="receipt-ai-confidence" id="receiptAiConfidence">Confidence Ã¢â‚¬â€</div>
+          <div class="receipt-ai-confidence" id="receiptAiConfidence">Confidence &mdash;</div>
         </div>
         <div class="receipt-ai-grid" id="receiptAiDraftGrid"></div>
         <div class="receipt-ai-review hidden" id="receiptAiReview"></div>
@@ -2310,12 +2307,19 @@
         </div>
       </div>
       <label>Purpose</label>
-      <input id="mileagePurpose" value="Business/job travel">
+      <select id="mileagePurpose" onchange="toggleMileagePurposeOther()">
+        <option>Business/job travel</option>
+        <option>Client site visit</option>
+        <option>Supplies / parts run</option>
+        <option>Training / meeting</option>
+        <option>Other</option>
+      </select>
+      <input id="mileagePurposeOther" class="hidden" placeholder="Describe the purpose">
       <label>Reimbursed?</label>
       <select id="mileageReimbursed">
-        <option>Unknown</option>
-        <option>Yes</option>
         <option>No</option>
+        <option>Yes</option>
+        <option>Unknown</option>
       </select>
       <label>Notes</label>
       <textarea id="mileageNotes"></textarea>
@@ -2697,7 +2701,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.0.2';
+    const UI_VERSION = 'v1.0.3';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3059,6 +3063,7 @@
       });
       localStorage.setItem(DASHBOARD_PREFS_KEY, JSON.stringify(prefs));
       applyDashboardPreferences(prefs);
+      renderWeeklyReview(appState.weeklyReview || {});
       updateSettingsSummaries();
       showSettingsPanel('home');
       toast('Dashboard updated.');
@@ -3300,13 +3305,26 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    function openWork() {
+      showView(getActiveSession() ? 'endWorkView' : 'startWorkView');
+    }
+
+    function updateWorkToggle() {
+      const label = document.getElementById('workToggleLabel');
+      const helper = document.getElementById('workToggleHelper');
+      if (!label || !helper) return;
+      const active = !!getActiveSession();
+      label.textContent = active ? 'End Work' : 'Start Work';
+      helper.textContent = active ? 'Close the trail.' : 'Ride out.';
+    }
+
     function startWork() {
       const payload = {
         client: val('startClient'),
         site: val('startSite'),
-        workDate: val('startWorkDate'),
+        workDate: (val('startTime') || '').slice(0, 10) || today(),
         startTime: val('startTime'),
-        startOdometer: val('startOdometer'),
+        startOdometer: '',
         notes: val('startNotes'),
         payType: val('startPayType') || defaultPayType(),
         rate: val('startRate') || defaultRate(),
@@ -3323,7 +3341,7 @@
       localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
       renderActiveSession();
       renderWeeklyReview(appState.weeklyReview || {});
-      toast('Work session started. VÃƒÂ¡monos.');
+      toast('Work session started. V\u00e1monos.');
       showView('homeView');
     }
 
@@ -3332,19 +3350,19 @@
       const payload = {
         client: val('endClient') || active.client,
         site: val('endSite') || active.site,
-        workDate: val('endWorkDate') || active.workDate,
+        workDate: active.workDate || (val('endTime') || '').slice(0, 10) || today(),
         startTime: active.startTime || '',
         endTime: val('endTime'),
         status: val('endStatus'),
         workPerformed: val('workPerformed'),
-        notes: combineNotes(active.notes, val('endNotes')),
-        startOdometer: val('endStartOdometer') || active.startOdometer,
-        endOdometer: val('endOdometer'),
-        readyForReport: val('readyForReport'),
+        notes: active.notes || '',
+        startOdometer: '',
+        endOdometer: '',
+        readyForReport: 'No',
         payType: val('endPayType') || active.payType || defaultPayType(),
         workSpan: val('workSpan'),
-        workStartDate: val('workStartDate') || val('endWorkDate') || active.workDate,
-        workEndDate: val('workEndDate') || val('endWorkDate') || active.workDate,
+        workStartDate: val('workStartDate') || active.workDate,
+        workEndDate: val('workEndDate') || active.workDate,
         billableDays: val('billableDays') || calculateBillableDaysClient(val('workStartDate'), val('workEndDate')),
         rate: val('endRate') || active.rate || defaultRate()
       };
@@ -3415,7 +3433,7 @@
         endOdometer: val('mileageEnd'),
         from: val('mileageFrom'),
         to: val('mileageTo'),
-        purpose: val('mileagePurpose'),
+        purpose: getMileagePurpose(),
         reimbursed: val('mileageReimbursed'),
         notes: val('mileageNotes')
       };
@@ -3453,7 +3471,7 @@
       const miles = calculateMilesClient(startOdometer, endOdometer);
       const updates = {
         to: val('mileageTo'),
-        purpose: val('mileagePurpose'),
+        purpose: getMileagePurpose(),
         reimbursed: val('mileageReimbursed'),
         notes: val('mileageNotes'),
         endOdometer: endOdometer,
@@ -3475,6 +3493,32 @@
         toast('Could not finish trip. Try again once online.');
         console.error(err);
       });
+    }
+
+    function getMileagePurpose() {
+      const choice = val('mileagePurpose');
+      if (choice === 'Other') return val('mileagePurposeOther') || 'Other';
+      return choice || 'Business/job travel';
+    }
+
+    function toggleMileagePurposeOther() {
+      const other = document.getElementById('mileagePurposeOther');
+      if (other) other.classList.toggle('hidden', val('mileagePurpose') !== 'Other');
+    }
+
+    function setMileagePurpose(value) {
+      const select = document.getElementById('mileagePurpose');
+      const other = document.getElementById('mileagePurposeOther');
+      value = value || 'Business/job travel';
+      const found = Array.from(select.options).some(function(o) { return o.value === value; });
+      if (found) {
+        select.value = value;
+        if (other) other.value = '';
+      } else {
+        select.value = 'Other';
+        if (other) other.value = value;
+      }
+      toggleMileagePurposeOther();
     }
 
     function calculateMilesClient(startOdometer, endOdometer) {
@@ -3704,8 +3748,18 @@
 
     function renderWeeklyReview(data) {
       data = data || {};
-      const items = getReviewItems(data);
-      const activeWork = getActiveSession();
+      const prefs = getDashboardPreferences();
+      const showWork = prefs.workSession !== false;
+      const showMileage = prefs.mileage !== false;
+      const showReceipt = prefs.receipt !== false;
+      let items = getReviewItems(data).filter(function(item) {
+        if (!item.needsReview) return false;
+        if (item.recordType === 'work') return showWork;
+        if (item.recordType === 'mileage') return showMileage;
+        if (item.recordType === 'receipt') return showReceipt;
+        return true;
+      });
+      const activeWork = showWork ? getActiveSession() : null;
       if (activeWork) {
         items.unshift({
           key: 'openWorkSession', label: 'Open work session', value: 'Started ' + prettyDateTime(activeWork.startTime),
@@ -3713,32 +3767,21 @@
         });
       }
 
-      document.getElementById('reviewList').innerHTML = items.map(function(item) {
-        const reviewClass = item.needsReview ? ' needs-review' : '';
+      document.getElementById('reviewList').innerHTML = items.length ? items.map(function(item) {
         const content = '<span>' + escapeHtml(item.label) + '</span><span class="count">' + escapeHtml(item.value) + '</span>';
-        if (!item.needsReview) return '<div class="review-item ' + item.type + reviewClass + '">' + content + '</div>';
-        return '<button class="review-item ' + item.type + reviewClass + '" type="button" data-review-issue="' + escapeAttr(item.key) + '" onclick="openReviewIssue(this.dataset.reviewIssue)" title="' + escapeAttr(item.reason) + '">' + content + '</button>';
-      }).join('');
+        return '<button class="review-item ' + item.type + ' needs-review" type="button" data-review-issue="' + escapeAttr(item.key) + '" onclick="openReviewIssue(this.dataset.reviewIssue)" title="' + escapeAttr(item.reason) + '">' + content + '</button>';
+      }).join('') : '<div class="review-item neutral"><span>All clear</span><span class="count">0</span></div>';
 
-      const troubleCount = [
-        data.missingEndTime,
-        data.missingWorkNotes,
-        data.missingReceiptFile,
-        data.missingReceiptAmount,
-        data.missingMileage,
-        data.openMileageSessions
-      ].reduce(function(total, value) {
-        return total + (Number(value) || 0);
-      }, 0) + (activeWork ? 1 : 0);
+      const troubleCount = items.reduce(function(total, item) {
+        return total + (item.key === 'openWorkSession' ? 1 : (Number(item.value) || 0));
+      }, 0);
       renderBanditoReviewStatus(troubleCount);
     }
 
     function getReviewItems(data) {
       data = data || {};
       return [
-        { key: 'workLogs', label: 'Work logs', value: data.workLogs || 0, type: data.workLogs ? 'good' : 'neutral', needsReview: false, recordType: 'work', reason: '' },
         { key: 'missingEndTime', label: 'Missing end', value: data.missingEndTime || 0, type: data.missingEndTime ? 'bad' : 'neutral', needsReview: Number(data.missingEndTime) > 0, recordType: 'work', reason: 'Missing end time.' },
-        { key: 'missingWorkNotes', label: 'Missing notes', value: data.missingWorkNotes || 0, type: data.missingWorkNotes ? 'warn' : 'neutral', needsReview: Number(data.missingWorkNotes) > 0, recordType: 'work', reason: 'Missing work description or notes.' },
         { key: 'missingReceiptFile', label: 'Receipt file', value: data.missingReceiptFile || 0, type: data.missingReceiptFile ? 'warn' : 'neutral', needsReview: Number(data.missingReceiptFile) > 0, recordType: 'receipt', reason: 'Missing receipt proof file.' },
         { key: 'missingReceiptAmount', label: 'Receipt amount', value: data.missingReceiptAmount || 0, type: data.missingReceiptAmount ? 'bad' : 'neutral', needsReview: Number(data.missingReceiptAmount) > 0, recordType: 'receipt', reason: 'Missing receipt amount.' },
         { key: 'missingMileage', label: 'Missing miles', value: data.missingMileage || 0, type: data.missingMileage ? 'bad' : 'neutral', needsReview: Number(data.missingMileage) > 0, recordType: 'mileage', reason: 'Missing mileage miles.' },
@@ -3761,6 +3804,28 @@
         toast('Opening Work Session...');
         showView('endWorkView');
         return;
+      }
+
+      if (issueKey === 'openMileageSessions') {
+        toast('Opening open trip...');
+        return apiGet('logbook', { limit: 50 })
+          .then(function(data) {
+            appState.logbook = (data && data.logbook) || {};
+            const open = (appState.logbook.mileage || []).filter(function(item) {
+              return String(item.status || '').toUpperCase() === 'OPEN';
+            });
+            if (!open.length) {
+              toast('No open trips found.');
+              return;
+            }
+            open.sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+            resumeMileageFromRow(open[0]);
+            if (open.length > 1) toast(open.length + ' open trips. Finishing the oldest first.');
+          })
+          .catch(function(err) {
+            toast('Could not open trip.');
+            console.error(err);
+          });
       }
 
       const issue = reviewIssueConfig(issueKey);
@@ -3795,6 +3860,24 @@
           toast('Could not open review issue.');
           console.error(err);
         });
+    }
+
+    function resumeMileageFromRow(item) {
+      localStorage.setItem(MILEAGE_SESSION_KEY, JSON.stringify({
+        mileageId: item.id,
+        client: item.client || '',
+        site: item.site || '',
+        tripDate: shortDate(item.date) || today(),
+        startOdometer: item.startOdometer || '',
+        from: item.from || '',
+        to: item.to || '',
+        purpose: item.purpose || '',
+        reimbursed: item.reimbursed || 'No',
+        notes: item.notes || '',
+        startedAt: item.timestamp || ''
+      }));
+      renderActiveMileageSession();
+      showView('mileageView');
     }
 
     function getReviewIssueMatches(issueKey, data) {
@@ -4205,12 +4288,14 @@
         receipts: (data.receipts || []).length,
         notes: (data.notes || []).length
       };
-      summary.innerHTML = [
-        logbookSummaryChip('Work', counts.work),
-        logbookSummaryChip('Mileage', counts.mileage),
-        logbookSummaryChip('Receipts', counts.receipts),
-        logbookSummaryChip('Notes', counts.notes)
-      ].join('');
+      summary.innerHTML = '';
+      summary.classList.add('hidden');
+      const labels = { all: 'All', work: 'Work', mileage: 'Mileage', receipts: 'Receipts', notes: 'Notes' };
+      counts.all = counts.work + counts.mileage + counts.receipts + counts.notes;
+      document.querySelectorAll('[data-logbook-filter]').forEach(function(button) {
+        const key = button.getAttribute('data-logbook-filter');
+        button.textContent = labels[key] + ' (' + (counts[key] || 0) + ')';
+      });
     }
 
     function logbookSummaryChip(label, count) {
@@ -4512,7 +4597,7 @@
 
     function logbookMeta(item) {
       if (item.type === 'work') return [item.client, item.status, item.hours ? item.hours + ' hrs' : '', item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
-      if (item.type === 'mileage') return [item.client, item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
+      if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
       if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.reimbursable ? 'Reimbursable: ' + item.reimbursable : ''].filter(Boolean).join(' - ');
       if (item.type === 'note') return [item.client, item.site, item.status].filter(Boolean).join(' - ');
       return '';
@@ -4540,7 +4625,10 @@
       if (item.type === 'mileage') {
         addDetail(rows, 'From', item.from);
         addDetail(rows, 'To', item.to);
+        addDetail(rows, 'Start Odometer', item.startOdometer);
+        addDetail(rows, 'End Odometer', item.endOdometer);
         addDetail(rows, 'Miles', item.miles);
+        addDetail(rows, 'Status', item.status);
         addDetail(rows, 'Purpose', item.purpose);
         addDetail(rows, 'Reimbursed', item.reimbursed);
         addDetail(rows, 'Notes', item.notes);
@@ -4618,6 +4706,7 @@
     }
 
     function renderActiveSession() {
+      updateWorkToggle();
       const active = getActiveSession();
       const card = document.getElementById('activeSessionCard');
       const text = document.getElementById('activeSessionText');
@@ -4629,7 +4718,7 @@
       }
 
       card.classList.remove('hidden');
-      text.textContent = active.client + ' Ã¢â‚¬â€ ' + active.site + ' Ã¢â‚¬â€ Started: ' + prettyDateTime(active.startTime);
+      text.textContent = active.client + ' \u2014 ' + active.site + ' \u2014 Started: ' + prettyDateTime(active.startTime);
     }
 
     function fillEndFromActiveSession() {
@@ -4641,7 +4730,6 @@
       document.getElementById('endClient').value = active.client || '';
       document.getElementById('endSite').value = active.site || '';
       document.getElementById('endWorkDate').value = active.workDate || today();
-      document.getElementById('endStartOdometer').value = active.startOdometer || '';
       document.getElementById('endPayType').value = active.payType || defaultPayType();
       document.getElementById('endRate').value = active.rate || defaultRate();
       document.getElementById('workStartDate').value = active.workDate || today();
@@ -4651,6 +4739,7 @@
     }
 
     function clearActiveSession() {
+      if (!confirm('Clear this work session without saving it? This cannot be undone.')) return;
       localStorage.removeItem(SESSION_KEY);
       renderActiveSession();
       renderWeeklyReview(appState.weeklyReview || {});
@@ -4699,8 +4788,8 @@
       document.getElementById('mileageEnd').value = '';
       document.getElementById('mileageFrom').value = active.from || '';
       document.getElementById('mileageTo').value = active.to || '';
-      document.getElementById('mileagePurpose').value = active.purpose || 'Business/job travel';
-      document.getElementById('mileageReimbursed').value = active.reimbursed || 'Unknown';
+      setMileagePurpose(active.purpose);
+      document.getElementById('mileageReimbursed').value = active.reimbursed || 'No';
       document.getElementById('mileageNotes').value = active.notes || '';
       document.getElementById('mileageViewTitle').textContent = 'Finish Trip';
       document.getElementById('mileageSaveButton').textContent = 'Finish Trip';
@@ -4708,6 +4797,7 @@
     }
 
     function clearActiveMileageSession() {
+      if (!confirm('Clear this trip from the dashboard? The saved open trip stays in your Logbook.')) return;
       localStorage.removeItem(MILEAGE_SESSION_KEY);
       renderActiveMileageSession();
       toast('Mileage session cleared.');
@@ -4865,7 +4955,7 @@
       let estimate = '';
       if (type.toLowerCase().indexOf('day') !== -1 && rate && days) estimate = rate * days;
       if (type.toLowerCase().indexOf('hour') !== -1 && rate && hours) estimate = rate * hours;
-      box.textContent = estimate ? 'Estimated pay: $' + estimate.toFixed(2) : 'Estimated pay: Ã¢â‚¬â€';
+      box.textContent = estimate ? 'Estimated pay: $' + estimate.toFixed(2) : 'Estimated pay: \u2014';
     }
 
     function calculateBillableDaysClient(startDate, endDate) {
@@ -5391,7 +5481,7 @@
     }
 
     function clearEndForm() {
-      ['workPerformed', 'endNotes', 'endOdometer'].forEach(function(id) { document.getElementById(id).value = ''; });
+      ['workPerformed'].forEach(function(id) { document.getElementById(id).value = ''; });
     }
 
     function clearReceiptForm() {
@@ -5404,6 +5494,8 @@
 
     function clearMileageForm() {
       ['mileageClient', 'mileageSite', 'mileageStart', 'mileageEnd', 'mileageFrom', 'mileageTo', 'mileageNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
+      setMileagePurpose('Business/job travel');
+      document.getElementById('mileageReimbursed').value = 'No';
     }
 
     function clearNoteForm() {
