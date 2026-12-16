@@ -18,7 +18,7 @@
   "vars": {
     "APP_TIMEZONE": "America/Chicago",
     "ACCESS_TEAM_DOMAIN": "purosvagos.cloudflareaccess.com",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "803b151a0f8368ee2c07c56bc9bfd2dde7a1b07ac9c7f2faeb81880b91a3cc82"
   },
   // Nightly database backup to R2 at 08:00 UTC (2 AM Central).
   "triggers": { "crons": ["0 8 * * *"] },
