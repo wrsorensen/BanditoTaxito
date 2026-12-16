@@ -1,7 +1,7 @@
 // Cloudflare hosting for the Bandito Taxito frontend (static files only).
 // The backend stays on Google Apps Script. Nothing here talks to it.
 {
-  "name": "bandito-taxito",
+  "name": "banditotaxito",
   "compatibility_date": "2026-12-15",
   "assets": {
     "directory": "."
