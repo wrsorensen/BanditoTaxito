@@ -1,6 +1,6 @@
 /**
  * Bandito Taxito API — Cloudflare Worker (Phase 2 backend).
- * API v1.0.1. Replaces the Google Apps Script backend (Code.gs v0.3.18)
+ * API v1.1.0. Replaces the Google Apps Script backend (Code.gs v0.3.18)
  * action for action, so the app only has to change how it calls the server.
  *
  * Data: D1 (env.DB). Files: R2 (env.FILES). Sign-in: Cloudflare Access.
@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.0.1';
+const API_VERSION = 'api-v1.1.0';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -68,9 +68,10 @@ const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'r
 const BACKUP_KEEP_DAYS = 90;
 
 class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status || 400;
+    this.code = code || '';
   }
 }
 
@@ -118,7 +119,10 @@ export default {
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 500;
       if (status === 500) console.error('BT_API_ERROR', err && err.stack ? err.stack : String(err));
-      return json({ ok: false, message: status === 500 ? 'Server error. Nothing was changed.' : err.message }, status);
+      const body = { ok: false, message: status === 500 ? 'Server error. Nothing was changed.' : err.message };
+      if (err && err.code) body.code = err.code;
+      if (err && err.email) body.email = err.email;
+      return json(body, status);
     }
   },
 
@@ -149,14 +153,23 @@ async function requireUser(request, env, url) {
   }
 
   const stamp = nowStamp(env);
-  let row = await env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind(email).first();
-  if (!row) {
-    await env.DB.prepare('INSERT OR IGNORE INTO users (email, created_at, last_seen_at) VALUES (?, ?, ?)').bind(email, stamp, stamp).run();
-    row = await env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind(email).first();
+  let row = await env.DB.prepare('SELECT id, email, role, active, last_seen_at FROM users WHERE email = ?').bind(email).first();
+  if (!row && isLocal && env.DEV_USER_EMAIL) {
+    // Local development only: the dev user becomes the admin.
+    await env.DB.prepare("INSERT OR IGNORE INTO users (email, created_at, last_seen_at, role, active) VALUES (?, ?, ?, 'admin', 1)").bind(email, stamp, stamp).run();
+    row = await env.DB.prepare('SELECT id, email, role, active, last_seen_at FROM users WHERE email = ?').bind(email).first();
     await seedSettings(env, row.id);
-    await audit(env, row.id, 'USER_CREATED', email);
   }
-  return { id: row.id, email: row.email };
+  // Invite list: only people an admin added (and not removed) get in.
+  if (!row || Number(row.active) !== 1) {
+    const err = new ApiError('This email is not on the Bandito invite list. Ask the admin to add you.', 403, 'NOT_INVITED');
+    err.email = email;
+    throw err;
+  }
+  if (String(row.last_seen_at || '').slice(0, 13) !== stamp.slice(0, 13)) {
+    await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(stamp, row.id).run();
+  }
+  return { id: row.id, email: row.email, isAdmin: row.role === 'admin' };
 }
 
 async function verifyAccessJwt(token, env) {
@@ -211,7 +224,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'ping') {
     return { ok: true, app: 'Bandito Taxito', version: API_VERSION, timestamp: new Date().toISOString(), user: user.email };
   }
-  if (action === 'whoami') return { ok: true, email: user.email };
+  if (action === 'whoami') return { ok: true, email: user.email, isAdmin: user.isAdmin };
 
   if (action === 'initialData' || action === 'getInitialData') {
     return {
@@ -219,6 +232,7 @@ async function handleAction(env, ctx, user, action, payload) {
       version: API_VERSION,
       timestamp: new Date().toISOString(),
       email: user.email,
+      isAdmin: user.isAdmin,
       clients: await getClients(env, user),
       settings: await getSettings(env, user),
       weeklyReview: await getWeeklyReview(env, user),
@@ -255,7 +269,89 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'setActiveSession') return setActiveSession(env, user, payload);
   if (action === 'clearActiveSession') return clearActiveSession(env, user, payload);
 
+  // Admin: manage the invite list (admins only).
+  if (action.indexOf('admin') === 0) {
+    if (!user.isAdmin) throw new ApiError('Admins only.', 403, 'NOT_ADMIN');
+    if (action === 'adminListUsers') return adminListUsers(env);
+    if (action === 'adminAddUser') return adminAddUser(env, user, payload);
+    if (action === 'adminUpdateUser') return adminUpdateUser(env, user, payload);
+    if (action === 'adminSetUserActive') return adminSetUserActive(env, user, payload);
+  }
+
   throw new ApiError('Unknown API action: ' + action);
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin: invite list                                                  */
+/* ------------------------------------------------------------------ */
+
+function normalizeEmail(value) {
+  const email = clean(value).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new ApiError('Enter a valid email address.');
+  return email;
+}
+
+function mapAdminUser(r) {
+  return {
+    id: r.id, email: r.email, name: r.display_name || '', role: r.role || 'user', active: Number(r.active) === 1,
+    createdAt: r.created_at || '', lastSeenAt: r.last_seen_at || '', invitedBy: r.invited_by || '', deactivatedAt: r.deactivated_at || ''
+  };
+}
+
+async function adminListUsers(env) {
+  const res = await env.DB.prepare('SELECT id, email, display_name, role, active, created_at, last_seen_at, invited_by, deactivated_at FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, \'\'), email))').all();
+  return { ok: true, users: (res.results || []).map(mapAdminUser) };
+}
+
+async function adminGetUser(env, id) {
+  const row = await env.DB.prepare('SELECT id, email, display_name, role, active, created_at, last_seen_at, invited_by, deactivated_at FROM users WHERE id = ?').bind(Number(id) || 0).first();
+  if (!row) throw new ApiError('User not found.', 404);
+  return row;
+}
+
+async function adminAddUser(env, admin, payload) {
+  const email = normalizeEmail(payload.email);
+  const name = clean(payload.name).slice(0, 80);
+  const stamp = nowStamp(env);
+  const existing = await env.DB.prepare('SELECT id, active FROM users WHERE email = ?').bind(email).first();
+  if (existing && Number(existing.active) === 1) throw new ApiError('That email is already on the list.');
+  if (existing) {
+    await env.DB.prepare('UPDATE users SET active = 1, deactivated_at = NULL, display_name = COALESCE(NULLIF(?, \'\'), display_name) WHERE id = ?').bind(name, existing.id).run();
+    await audit(env, admin.id, 'USER_REACTIVATED', email);
+    return { ok: true, message: 'User restored. Their old records are back.', user: mapAdminUser(await adminGetUser(env, existing.id)) };
+  }
+  await env.DB.prepare("INSERT INTO users (email, display_name, created_at, role, active, invited_by) VALUES (?, ?, ?, 'user', 1, ?)").bind(email, name, stamp, admin.email).run();
+  const row = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  await seedSettings(env, row.id);
+  await audit(env, admin.id, 'USER_INVITED', email);
+  return { ok: true, message: 'User added.', user: mapAdminUser(await adminGetUser(env, row.id)) };
+}
+
+async function adminUpdateUser(env, admin, payload) {
+  const row = await adminGetUser(env, payload.id);
+  const email = payload.email !== undefined ? normalizeEmail(payload.email) : row.email;
+  const name = payload.name !== undefined ? clean(payload.name).slice(0, 80) : (row.display_name || '');
+  if (email !== row.email) {
+    if (row.id === admin.id) throw new ApiError('You cannot change your own email here. It would lock you out.');
+    const taken = await env.DB.prepare('SELECT id FROM users WHERE email = ? AND id <> ?').bind(email, row.id).first();
+    if (taken) throw new ApiError('Another user already has that email.');
+  }
+  await env.DB.prepare('UPDATE users SET email = ?, display_name = ? WHERE id = ?').bind(email, name, row.id).run();
+  await audit(env, admin.id, 'USER_UPDATED', row.email + (email !== row.email ? ' -> ' + email : '') + (name !== (row.display_name || '') ? ' name=' + name : ''));
+  return { ok: true, message: 'User updated.', user: mapAdminUser(await adminGetUser(env, row.id)) };
+}
+
+async function adminSetUserActive(env, admin, payload) {
+  const row = await adminGetUser(env, payload.id);
+  const active = payload.active === true || payload.active === 'true' || payload.active === 1;
+  if (!active && row.id === admin.id) throw new ApiError('You cannot remove yourself.');
+  if (active) {
+    await env.DB.prepare('UPDATE users SET active = 1, deactivated_at = NULL WHERE id = ?').bind(row.id).run();
+  } else {
+    await env.DB.prepare('UPDATE users SET active = 0, deactivated_at = ? WHERE id = ?').bind(nowStamp(env), row.id).run();
+  }
+  await audit(env, admin.id, active ? 'USER_REACTIVATED' : 'USER_REMOVED', row.email);
+  return { ok: true, message: active ? 'User restored.' : 'User removed. Their records are kept and come back if you restore them.', user: mapAdminUser(await adminGetUser(env, row.id)) };
 }
 
 async function saveByType(env, user, type, payload) {

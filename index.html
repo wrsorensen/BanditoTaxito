@@ -585,6 +585,24 @@
     }
 
     .btn.danger { background: var(--red); }
+
+    .admin-form { margin: 4px 0 14px; padding: 12px; border: 1px solid rgba(212, 179, 125, 0.65); border-radius: 10px; }
+    .admin-form-title { font-size: 14px; font-weight: 900; color: var(--ink); margin-bottom: 4px; }
+    .admin-user-list { display: grid; border-top: 1px solid rgba(212, 179, 125, 0.65); }
+    .admin-user { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px; border-bottom: 1px solid rgba(212, 179, 125, 0.55); }
+    .admin-user.inactive { opacity: 0.6; }
+    .admin-user-main { min-width: 0; }
+    .admin-user-name { font-size: 14px; font-weight: 900; color: var(--ink); overflow-wrap: anywhere; }
+    .admin-user-email, .admin-user-meta { font-size: 12px; font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
+    .admin-user-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+    .admin-user-actions .btn.compact { min-height: 40px; }
+    .admin-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #efe2ca; color: var(--ink); font-size: 10px; font-weight: 900; text-transform: uppercase; vertical-align: middle; }
+    .admin-chip.off { background: var(--red); color: #fff; }
+    .not-invited { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 14, 8, 0.82); }
+    .not-invited.hidden { display: none; }
+    .not-invited-card { max-width: 420px; width: 100%; padding: 20px; border-radius: 14px; background: #f7ecd8; color: var(--ink); }
+    .not-invited-card h2 { margin: 0 0 10px; }
+    .not-invited-card p { margin: 0 0 10px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
     .btn.compact { min-height: 36px; padding: 8px 11px; font-size: 11px; }
 
     .mode-toggle {
@@ -2509,6 +2527,14 @@
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
           </div>
+          <div class="settings-menu-section hidden" id="settingsAdminSection">
+            <div class="settings-menu-heading">Admin</div>
+            <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('admin')">
+              <span class="settings-menu-icon"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M19 8v6"></path><path d="M16 11h6"></path></svg></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title">Users</span><span class="settings-menu-meta" id="settingsAdminMeta">Who can sign in to Bandito</span></span>
+              <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
+            </button>
+          </div>
           <div class="settings-menu-section">
             <div class="settings-menu-heading">Support</div>
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('feedback')">
@@ -2605,6 +2631,30 @@
         <p class="settings-note" id="settingsSignedInAs"></p>
       </section>
 
+      <section class="settings-panel hidden" data-settings-panel="admin">
+        <div class="settings-head">
+          <div class="settings-head-main">
+            <button class="settings-back" type="button" onclick="showSettingsPanel('home')" aria-label="Back to settings">&lsaquo;</button>
+            <h2>Users</h2>
+          </div>
+          <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings">X</button>
+        </div>
+        <p class="settings-note">Only people on this list can sign in. Each person sees only their own records.</p>
+        <div class="admin-form">
+          <div class="admin-form-title" id="adminFormTitle">Add a user</div>
+          <label for="adminUserEmail">Email</label>
+          <input id="adminUserEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com">
+          <label for="adminUserName">Name <span class="tiny">(optional)</span></label>
+          <input id="adminUserName" autocomplete="off" placeholder="Who is this?">
+          <div class="settings-feedback-status" id="adminStatus"></div>
+          <div class="settings-actions">
+            <button class="btn" id="adminSaveButton" type="button" onclick="saveAdminUser()">Add User</button>
+            <button class="btn secondary hidden" id="adminCancelButton" type="button" onclick="resetAdminForm()">Cancel</button>
+          </div>
+        </div>
+        <div class="admin-user-list" id="adminUserList"><p class="settings-note">Loading users...</p></div>
+      </section>
+
       <section class="settings-panel hidden" data-settings-panel="feedback">
         <div class="settings-head">
           <div class="settings-head-main">
@@ -2647,6 +2697,15 @@
           <p class="settings-note">Track the work. Keep the proof. Own the trail.</p>
         </div>
       </section>
+    </div>
+  </div>
+
+  <div id="notInvitedNotice" class="not-invited hidden" role="alertdialog" aria-modal="true" aria-labelledby="notInvitedTitle">
+    <div class="not-invited-card">
+      <h2 id="notInvitedTitle">Not on the list yet</h2>
+      <p><strong id="notInvitedEmail">This email</strong> is signed in, but it is not on the Bandito invite list.</p>
+      <p>Ask the admin to add you, then open the app again.</p>
+      <div class="settings-actions"><a class="btn secondary" href="/cdn-cgi/access/logout">Sign in with a different email</a></div>
     </div>
   </div>
 
@@ -2721,7 +2780,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.1.0';
+    const UI_VERSION = 'v1.2.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -2789,6 +2848,8 @@
           backendOkay = true;
           const signedInEl = document.getElementById('settingsSignedInAs');
           if (signedInEl && appState.email) signedInEl.textContent = 'Signed in as ' + appState.email + '.';
+          const adminSection = document.getElementById('settingsAdminSection');
+          if (adminSection) adminSection.classList.toggle('hidden', appState.isAdmin !== true);
           updateOnlineStatus();
           updateSettingsSummaries();
           renderClients(appState.clients || []);
@@ -2819,6 +2880,16 @@
       window.setTimeout(function() { window.location.href = API_LOGIN_URL; }, 600);
     }
 
+    // Signed in, but the email is not on the invite list: explain instead of looping back to sign-in.
+    function showNotInvited(email) {
+      const box = document.getElementById('notInvitedNotice');
+      if (!box) return;
+      const emailEl = document.getElementById('notInvitedEmail');
+      if (emailEl) emailEl.textContent = email || 'This email';
+      box.classList.remove('hidden');
+      document.body.classList.add('modal-open');
+    }
+
     function apiFetch(method, action, data, timeoutMs) {
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = controller ? window.setTimeout(function() { controller.abort(); }, timeoutMs || 15000) : null;
@@ -2838,7 +2909,26 @@
       }
       return fetch(url, options).then(function(res) {
         if (timer) window.clearTimeout(timer);
-        if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
+        if (res.status === 403) {
+          return res.json().catch(function() { return {}; }).then(function(body) {
+            if (body && body.code === 'NOT_INVITED') {
+              showNotInvited(body.email || '');
+              const inviteErr = new Error(body.message || 'Not on the invite list');
+              inviteErr.notInvited = true;
+              throw inviteErr;
+            }
+            if (body && body.code === 'NOT_ADMIN') {
+              const adminErr = new Error(body.message || 'Admins only.');
+              adminErr.serverRejected = true;
+              throw adminErr;
+            }
+            goSignIn();
+            const authErr = new Error('Sign in required');
+            authErr.needsSignIn = true;
+            throw authErr;
+          });
+        }
+        if (res.type === 'opaqueredirect' || res.status === 401) {
           goSignIn();
           const authErr = new Error('Sign in required');
           authErr.needsSignIn = true;
@@ -3000,12 +3090,111 @@
       if (event && event.target && event.target.id === 'appSettings') closeSettings();
     }
 
+    /* ---------- Admin: invite list ---------- */
+    let adminUsers = [];
+    let adminEditingId = null;
+
+    function setAdminStatus(text) {
+      const el = document.getElementById('adminStatus');
+      if (el) el.textContent = text || '';
+    }
+
+    function resetAdminForm() {
+      adminEditingId = null;
+      document.getElementById('adminUserEmail').value = '';
+      document.getElementById('adminUserName').value = '';
+      document.getElementById('adminFormTitle').textContent = 'Add a user';
+      document.getElementById('adminSaveButton').textContent = 'Add User';
+      document.getElementById('adminCancelButton').classList.add('hidden');
+      setAdminStatus('');
+    }
+
+    function loadAdminUsers() {
+      const list = document.getElementById('adminUserList');
+      return apiGet('adminListUsers').then(function(data) {
+        adminUsers = data.users || [];
+        renderAdminUsers();
+      }).catch(function(err) {
+        if (list) list.innerHTML = '<p class="settings-note">Could not load users. ' + escapeHtml(err.message || '') + '</p>';
+      });
+    }
+
+    function renderAdminUsers() {
+      const list = document.getElementById('adminUserList');
+      if (!list) return;
+      if (!adminUsers.length) { list.innerHTML = '<p class="settings-note">No users yet.</p>'; return; }
+      const myEmail = String(appState.email || '').toLowerCase();
+      list.innerHTML = adminUsers.map(function(u) {
+        const isMe = u.email === myEmail;
+        const chips = (u.role === 'admin' ? '<span class="admin-chip">Admin</span>' : '') +
+          (u.active ? '' : '<span class="admin-chip off">Removed</span>') +
+          (isMe ? '<span class="admin-chip">You</span>' : '');
+        const seen = u.lastSeenAt ? 'Last used ' + escapeHtml(u.lastSeenAt.slice(0, 10)) : 'Has not signed in yet';
+        let buttons = '<button class="btn secondary compact" type="button" onclick="editAdminUser(' + u.id + ')">Edit</button>';
+        if (!isMe) {
+          buttons += u.active
+            ? '<button class="btn danger compact" type="button" onclick="setAdminUserActive(' + u.id + ', false)">Remove</button>'
+            : '<button class="btn compact" type="button" onclick="setAdminUserActive(' + u.id + ', true)">Restore</button>';
+        }
+        return '<div class="admin-user' + (u.active ? '' : ' inactive') + '">' +
+          '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(u.name || u.email) + chips + '</div>' +
+          (u.name ? '<div class="admin-user-email">' + escapeHtml(u.email) + '</div>' : '') +
+          '<div class="admin-user-meta">' + seen + '</div></div>' +
+          '<div class="admin-user-actions">' + buttons + '</div></div>';
+      }).join('');
+    }
+
+    function editAdminUser(id) {
+      const u = adminUsers.find(function(x) { return x.id === id; });
+      if (!u) return;
+      adminEditingId = id;
+      document.getElementById('adminUserEmail').value = u.email;
+      document.getElementById('adminUserName').value = u.name || '';
+      document.getElementById('adminFormTitle').textContent = 'Edit ' + (u.name || u.email);
+      document.getElementById('adminSaveButton').textContent = 'Save Changes';
+      document.getElementById('adminCancelButton').classList.remove('hidden');
+      setAdminStatus('');
+      const sheet = document.querySelector('#appSettings .settings-sheet');
+      if (sheet) sheet.scrollTop = 0;
+    }
+
+    function saveAdminUser() {
+      const email = document.getElementById('adminUserEmail').value.trim();
+      const name = document.getElementById('adminUserName').value.trim();
+      if (!email) { setAdminStatus('Enter an email address.'); return; }
+      const button = document.getElementById('adminSaveButton');
+      button.disabled = true;
+      setAdminStatus('Saving...');
+      const action = adminEditingId ? 'adminUpdateUser' : 'adminAddUser';
+      const payload = adminEditingId ? { id: adminEditingId, email: email, name: name } : { email: email, name: name };
+      postToGas(action, payload).then(function(res) {
+        toast(res.message || 'Saved.');
+        resetAdminForm();
+        return loadAdminUsers();
+      }).catch(function(err) {
+        setAdminStatus('Not saved: ' + (err.message || 'try again.'));
+      }).then(function() { button.disabled = false; });
+    }
+
+    function setAdminUserActive(id, active) {
+      const u = adminUsers.find(function(x) { return x.id === id; });
+      if (!u) return;
+      if (!active && !window.confirm('Remove ' + (u.name || u.email) + '? They will not be able to sign in. Their records are kept.')) return;
+      postToGas('adminSetUserActive', { id: id, active: active }).then(function(res) {
+        toast(res.message || 'Saved.');
+        return loadAdminUsers();
+      }).catch(function(err) {
+        toast('Not saved: ' + (err.message || 'try again.'));
+      });
+    }
+
     function showSettingsPanel(name) {
       document.querySelectorAll('[data-settings-panel]').forEach(function(panel) {
         panel.classList.toggle('hidden', panel.getAttribute('data-settings-panel') !== name);
       });
       if (name === 'dashboard') setDashboardPreferenceInputs(getDashboardPreferences());
       if (name === 'logbook') setLogbookPreferenceInputs(getLogbookPreferences());
+      if (name === 'admin') { resetAdminForm(); loadAdminUsers(); }
       updateSettingsSummaries();
       const sheet = document.querySelector('#appSettings .settings-sheet');
       if (sheet) sheet.scrollTop = 0;
