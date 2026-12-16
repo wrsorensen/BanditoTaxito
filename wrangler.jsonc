@@ -17,7 +17,7 @@
   ],
   "vars": {
     "APP_TIMEZONE": "America/Chicago",
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "divine-rice-8882.cloudflareaccess.com",
     "ACCESS_AUD": ""
   },
   // Nightly database backup to R2 at 08:00 UTC (2 AM Central).
