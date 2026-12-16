@@ -1,0 +1,11 @@
+# Files Cloudflare should NOT publish (repo-only files).
+.git
+.github
+.assetsignore
+wrangler.jsonc
+node_modules
+Code.gs
+appsscript.json
+README*.txt
+docs
+releases
