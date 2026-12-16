@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#123f3d">
   <title>Bandito Taxito</title>
   <link rel="icon" href="assets/app-icon-v2.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <style>
     :root {
       --bg: #11100d;
@@ -2701,7 +2703,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.0.3';
+    const UI_VERSION = 'v1.0.4';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -5561,6 +5563,12 @@
       window.__toastTimer = setTimeout(function() {
         el.style.display = 'none';
       }, 3200);
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('sw.js').catch(function() {});
+      });
     }
   </script>
 </body>
