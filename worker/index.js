@@ -1,0 +1,1317 @@
+/**
+ * Bandito Taxito API — Cloudflare Worker (Phase 2 backend).
+ * API v1.0.0. Replaces the Google Apps Script backend (Code.gs v0.3.18)
+ * action for action, so the app only has to change how it calls the server.
+ *
+ * Data: D1 (env.DB). Files: R2 (env.FILES). Sign-in: Cloudflare Access.
+ * Every query is scoped to the signed-in user; the user is never taken
+ * from the request body.
+ */
+
+const API_VERSION = 'api-v1.0.0';
+
+const RECEIPT_AI = {
+  defaultModel: 'gemini-3.6-flash',
+  draftMinutes: 10,
+  maxImageBytes: 6 * 1024 * 1024,
+  maxImageCount: 4,
+  categories: ['Materials', 'Fuel', 'Tools', 'Meals', 'Parking/Tolls', 'Supplies', 'Other'],
+  reimbursableValues: ['Unknown', 'Yes', 'No'],
+  paymentMethodValues: ['Unknown', 'Card', 'Cash', 'Check', 'Bank / ACH', 'Other'],
+  missingFields: ['vendor', 'receiptDate', 'invoiceNumber', 'totalAmount', 'subtotal', 'salesTax', 'paymentMethod', 'cardLast4', 'category', 'client', 'site', 'notes', 'reimbursable']
+};
+
+const DEFAULT_SETTINGS = [
+  ['appName', 'Bandito Taxito', 'Visible app name.'],
+  ['defaultClientCompany', '', 'Optional default company/client to reduce phone typing.'],
+  ['defaultPayType', 'Day rate', 'Options: Day rate, Hourly, No pay tracking, Unknown.'],
+  ['defaultRate', '', 'Optional day/hour rate for estimated pay only.'],
+  ['taxReservePercent', '25', 'Simple reminder percent only. Not tax advice.'],
+  ['quarterlyReminderEnabled', 'TRUE', 'Used by the Tax Helper screen.'],
+  ['nextTaxReviewDate', '', 'User/CPA should confirm exact date.'],
+  ['defaultUser', '', 'Optional.'],
+  ['defaultMileageRate', '', 'Optional. Confirm current rate before using.']
+];
+
+// Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
+const LOGBOOK_TYPES = {
+  work: {
+    table: 'work_log', idCol: 'entry_id',
+    fields: { client: 'client', site: 'site', date: 'work_date', notes: 'notes', status: 'status', workPerformed: 'work_performed' },
+    numberFields: []
+  },
+  mileage: {
+    table: 'mileage', idCol: 'mileage_id',
+    fields: { client: 'client', site: 'site', date: 'trip_date', notes: 'notes', from: 'from_place', to: 'to_place', purpose: 'purpose', endOdometer: 'end_odometer', miles: 'miles', reimbursed: 'reimbursed', status: 'status' },
+    numberFields: ['endOdometer', 'miles']
+  },
+  receipt: {
+    table: 'receipts', idCol: 'receipt_id',
+    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable' },
+    numberFields: ['amount']
+  },
+  note: {
+    table: 'notes', idCol: 'note_id',
+    fields: { client: 'client', site: 'site', date: 'note_date', status: 'status', noteType: 'type', note: 'note' },
+    numberFields: []
+  },
+  tax: {
+    table: 'tax_notes', idCol: 'tax_event_id',
+    fields: { date: 'event_date', status: 'status', taxType: 'type', amount: 'amount', notes: 'notes' },
+    numberFields: ['amount']
+  }
+};
+
+// Tables the user can export as CSV, and that go into the nightly backup.
+const EXPORT_TABLES = ['work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback'];
+const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback', 'audit_log', 'active_sessions'];
+const BACKUP_KEEP_DAYS = 90;
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status || 400;
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    }
+
+    try {
+      const user = await requireUser(request, env, url);
+
+      if (url.pathname.startsWith('/api/file/')) {
+        return serveFile(env, user, decodeURIComponent(url.pathname.slice('/api/file/'.length)));
+      }
+      if (url.pathname === '/api/export') {
+        return exportCsv(env, user, url.searchParams.get('table') || '');
+      }
+
+      let action = url.searchParams.get('action') || '';
+      let payload = {};
+      if (request.method === 'POST') {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object') throw new ApiError('Request body must be JSON.');
+        action = body.action || action;
+        payload = body.payload !== undefined ? body.payload : {};
+      } else if (request.method === 'GET') {
+        const raw = url.searchParams.get('payload');
+        payload = raw ? parseJsonSafe(raw, {}) : {};
+        // Plain query params (like ?limit=50 or ?requestId=...) also count, as in Code.gs.
+        for (const [key, value] of url.searchParams) {
+          if (key !== 'action' && key !== 'payload' && payload[key] === undefined) payload[key] = value;
+        }
+      } else {
+        throw new ApiError('Method not allowed.', 405);
+      }
+
+      const result = await handleAction(env, ctx, user, clean(action), payload || {});
+      return json(result);
+    } catch (err) {
+      const status = err instanceof ApiError ? err.status : 500;
+      if (status === 500) console.error('BT_API_ERROR', err && err.stack ? err.stack : String(err));
+      return json({ ok: false, message: status === 500 ? 'Server error. Nothing was changed.' : err.message }, status);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runNightlyBackup(env));
+  }
+};
+
+/* ------------------------------------------------------------------ */
+/* Sign-in (Cloudflare Access)                                         */
+/* ------------------------------------------------------------------ */
+
+let accessKeysCache = { keys: null, fetchedAt: 0 };
+
+async function requireUser(request, env, url) {
+  let email = '';
+
+  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (isLocal && env.DEV_USER_EMAIL) {
+    // Local development only. Never honored on a real hostname.
+    email = String(env.DEV_USER_EMAIL).toLowerCase();
+  } else {
+    const token = request.headers.get('Cf-Access-Jwt-Assertion') || '';
+    if (!token) throw new ApiError('Sign in required.', 401);
+    const claims = await verifyAccessJwt(token, env);
+    email = String(claims.email || '').toLowerCase();
+    if (!email) throw new ApiError('Sign in required.', 401);
+  }
+
+  const stamp = nowStamp(env);
+  let row = await env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind(email).first();
+  if (!row) {
+    await env.DB.prepare('INSERT OR IGNORE INTO users (email, created_at, last_seen_at) VALUES (?, ?, ?)').bind(email, stamp, stamp).run();
+    row = await env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind(email).first();
+    await seedSettings(env, row.id);
+    await audit(env, row.id, 'USER_CREATED', email);
+  }
+  return { id: row.id, email: row.email };
+}
+
+async function verifyAccessJwt(token, env) {
+  const team = clean(env.ACCESS_TEAM_DOMAIN).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const aud = clean(env.ACCESS_AUD);
+  if (!team || !aud) throw new ApiError('Sign-in is not configured yet.', 503);
+
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new ApiError('Sign in required.', 401);
+  let header, claims;
+  try {
+    header = JSON.parse(b64urlToText(parts[0]));
+    claims = JSON.parse(b64urlToText(parts[1]));
+  } catch (err) {
+    throw new ApiError('Sign in required.', 401);
+  }
+  if (header.alg !== 'RS256') throw new ApiError('Sign in required.', 401);
+
+  const keys = await getAccessKeys(team, false);
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) jwk = (await getAccessKeys(team, true)).find((k) => k.kid === header.kid);
+  if (!jwk) throw new ApiError('Sign in required.', 401);
+
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlToBytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+  if (!valid) throw new ApiError('Sign in required.', 401);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const audList = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (audList.indexOf(aud) === -1) throw new ApiError('Sign in required.', 401);
+  if (claims.iss !== 'https://' + team) throw new ApiError('Sign in required.', 401);
+  if (!claims.exp || claims.exp < nowSec) throw new ApiError('Session expired. Sign in again.', 401);
+  if (claims.nbf && claims.nbf > nowSec + 60) throw new ApiError('Sign in required.', 401);
+  return claims;
+}
+
+async function getAccessKeys(team, force) {
+  const fresh = Date.now() - accessKeysCache.fetchedAt < 60 * 60 * 1000;
+  if (accessKeysCache.keys && fresh && !force) return accessKeysCache.keys;
+  const res = await fetch('https://' + team + '/cdn-cgi/access/certs');
+  if (!res.ok) throw new ApiError('Sign-in service unavailable. Try again.', 503);
+  const body = await res.json();
+  accessKeysCache = { keys: body.keys || [], fetchedAt: Date.now() };
+  return accessKeysCache.keys;
+}
+
+/* ------------------------------------------------------------------ */
+/* Action dispatcher (same action names as Code.gs)                    */
+/* ------------------------------------------------------------------ */
+
+async function handleAction(env, ctx, user, action, payload) {
+  if (action === 'ping') {
+    return { ok: true, app: 'Bandito Taxito', version: API_VERSION, timestamp: new Date().toISOString(), user: user.email };
+  }
+  if (action === 'whoami') return { ok: true, email: user.email };
+
+  if (action === 'initialData' || action === 'getInitialData') {
+    return {
+      ok: true,
+      version: API_VERSION,
+      timestamp: new Date().toISOString(),
+      email: user.email,
+      clients: await getClients(env, user),
+      settings: await getSettings(env, user),
+      weeklyReview: await getWeeklyReview(env, user),
+      activeSessions: await getActiveSessions(env, user)
+    };
+  }
+  if (action === 'weeklyReview' || action === 'getWeeklyReview') return { ok: true, weeklyReview: await getWeeklyReview(env, user) };
+  if (action === 'logbook' || action === 'getLogbook') return { ok: true, logbook: await getLogbook(env, user, payload.limit || 25) };
+  if (action === 'taxSummary' || action === 'getTaxSummary') return { ok: true, taxSummary: await getTaxSummary(env, user) };
+  if (action === 'reportData' || action === 'getReportData') return { ok: true, report: await getReportData(env, user, payload) };
+
+  if (action === 'updateLogbookEntry') return updateLogbookEntry(env, user, payload);
+  if (action === 'softDeleteLogbookEntry') return softDeleteLogbookEntry(env, user, payload);
+  if (action === 'restoreLogbookEntry') return restoreLogbookEntry(env, user, payload);
+
+  if (action === 'analyzeReceipt') return analyzeReceiptDraft(env, ctx, user, payload);
+  if (action === 'getReceiptDraft') return getReceiptDraft(env, user, payload);
+
+  if (action === 'save') return saveByType(env, user, payload.type, payload.payload || payload);
+  if (action === 'saveWorkLog') return saveWorkLog(env, user, payload);
+  if (action === 'saveMileage') return saveMileage(env, user, payload);
+  if (action === 'saveReceipt') return saveReceipt(env, user, payload);
+  if (action === 'saveNotePhoto') return saveNotePhoto(env, user, payload);
+  if (action === 'saveTaxNote') return saveTaxNote(env, user, payload);
+  if (action === 'saveFeedback') return saveFeedback(env, ctx, user, payload);
+
+  if (action === 'syncQueuedItems') {
+    const items = Array.isArray(payload) ? payload : (payload.items || []);
+    return syncQueuedItems(env, ctx, user, items);
+  }
+
+  // Work Session / open trip state kept on the server (survives phone changes).
+  if (action === 'getActiveSessions') return { ok: true, activeSessions: await getActiveSessions(env, user) };
+  if (action === 'setActiveSession') return setActiveSession(env, user, payload);
+  if (action === 'clearActiveSession') return clearActiveSession(env, user, payload);
+
+  throw new ApiError('Unknown API action: ' + action);
+}
+
+async function saveByType(env, user, type, payload) {
+  type = clean(type);
+  payload = payload || {};
+  payload.syncSource = payload.syncSource || 'Cloudflare frontend';
+  if (type === 'workLog') return saveWorkLog(env, user, payload);
+  if (type === 'mileage') return saveMileage(env, user, payload);
+  if (type === 'receipt') return saveReceipt(env, user, payload);
+  if (type === 'notePhoto') return saveNotePhoto(env, user, payload);
+  if (type === 'taxNote') return saveTaxNote(env, user, payload);
+  if (type === 'feedback') return saveFeedback(env, null, user, payload);
+  throw new ApiError('Unknown save type: ' + type);
+}
+
+async function syncQueuedItems(env, ctx, user, items) {
+  items = Array.isArray(items) ? items : [];
+  const results = [];
+  for (const item of items) {
+    try {
+      const payload = (item && item.payload) || {};
+      payload.syncSource = 'Offline queue';
+      const type = item && item.type;
+      if (type === 'feedback') results.push(await saveFeedback(env, ctx, user, payload));
+      else results.push(await saveByType(env, user, type, payload));
+    } catch (err) {
+      results.push({ ok: false, message: err instanceof ApiError ? err.message : 'Save failed.' });
+    }
+  }
+  await audit(env, user.id, 'SYNC_QUEUE', 'Items: ' + items.length);
+  const failed = results.filter((r) => !r || r.ok === false).length;
+  return { ok: true, results: results, saved: results.length - failed, failed: failed };
+}
+
+/* ------------------------------------------------------------------ */
+/* Saves                                                               */
+/* ------------------------------------------------------------------ */
+
+// Inserts a record; if the same ID was already saved (a retried save), it is
+// left alone and reported as a duplicate instead of creating a second copy.
+async function insertRecord(env, table, row) {
+  const cols = Object.keys(row);
+  const sql = 'INSERT INTO ' + table + ' (' + cols.join(', ') + ') VALUES (' + cols.map(() => '?').join(', ') + ') ON CONFLICT DO NOTHING';
+  const res = await env.DB.prepare(sql).bind(...cols.map((c) => dbValue(row[c]))).run();
+  return { duplicate: !(res.meta && res.meta.changes > 0) };
+}
+
+async function saveWorkLog(env, user, payload) {
+  payload = payload || {};
+  const entryId = validRecordId(payload.entryId) || makeId('WORK');
+  const startOdo = toNumber(payload.startOdometer);
+  const endOdo = toNumber(payload.endOdometer);
+  const miles = payload.miles !== undefined && payload.miles !== '' ? toNumber(payload.miles) : calculateMiles(startOdo, endOdo);
+  const hours = calculateHours(payload.startTime, payload.endTime);
+  const payType = clean(payload.payType || 'Day rate');
+  const billableDays = payload.billableDays !== undefined && payload.billableDays !== ''
+    ? toNumber(payload.billableDays)
+    : calculateBillableDays(payload.workStartDate || payload.workDate, payload.workEndDate || payload.workDate);
+  const rate = toNumber(payload.rate || payload.dayRate);
+  const estimatedPay = calculateEstimatedPay(payType, billableDays, rate, hours);
+
+  const result = await insertRecord(env, 'work_log', {
+    user_id: user.id, entry_id: entryId, timestamp: nowStamp(env),
+    client: clean(payload.client), site: clean(payload.site), work_date: clean(payload.workDate),
+    start_time: clean(payload.startTime), end_time: clean(payload.endTime), hours: hours,
+    status: clean(payload.status || 'Complete'), work_performed: clean(payload.workPerformed), notes: clean(payload.notes),
+    start_odometer: startOdo, end_odometer: endOdo, miles: miles, ready_for_report: clean(payload.readyForReport || 'No'),
+    photo_urls: clean(payload.photoUrls), receipt_urls: clean(payload.receiptUrls), created_by: clean(payload.createdBy || user.email),
+    sync_source: clean(payload.syncSource || 'Online'), pay_type: payType,
+    work_span: clean(payload.workSpan || 'Single-day'),
+    work_start_date: clean(payload.workStartDate || payload.workDate),
+    work_end_date: clean(payload.workEndDate || payload.workDate),
+    billable_days: billableDays, rate: rate, estimated_pay: estimatedPay
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_WORK_LOG_DUPLICATE' : 'SAVE_WORK_LOG', entryId);
+  return { ok: true, id: entryId, duplicate: result.duplicate, message: 'Work log saved.' };
+}
+
+async function saveMileage(env, user, payload) {
+  payload = payload || {};
+  const mileageId = validRecordId(payload.mileageId) || makeId('MILE');
+  const startOdo = toNumber(payload.startOdometer);
+  const endOdo = toNumber(payload.endOdometer);
+  const miles = payload.miles !== undefined && payload.miles !== '' ? toNumber(payload.miles) : calculateMiles(startOdo, endOdo);
+  const status = endOdo === '' ? 'Open' : 'Complete';
+
+  const result = await insertRecord(env, 'mileage', {
+    user_id: user.id, mileage_id: mileageId, timestamp: nowStamp(env),
+    client: clean(payload.client), site: clean(payload.site), trip_date: clean(payload.tripDate),
+    start_odometer: startOdo, end_odometer: endOdo, miles: miles,
+    from_place: clean(payload.from), to_place: clean(payload.to),
+    purpose: clean(payload.purpose || 'Business/job travel'),
+    reimbursed: clean(payload.reimbursed || 'No'), notes: clean(payload.notes),
+    sync_source: clean(payload.syncSource || 'Online'), status: status
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_MILEAGE_DUPLICATE' : 'SAVE_MILEAGE', mileageId);
+  return { ok: true, id: mileageId, status: status, duplicate: result.duplicate, message: status === 'Open' ? 'Mileage trip started.' : 'Mileage saved.' };
+}
+
+async function saveReceipt(env, user, payload) {
+  payload = payload || {};
+  const receiptId = validRecordId(payload.receiptId) || makeId('RCPT');
+
+  const existing = await env.DB.prepare('SELECT receipt_id, file_url FROM receipts WHERE user_id = ? AND receipt_id = ?').bind(user.id, receiptId).first();
+  if (existing) {
+    await audit(env, user.id, 'SAVE_RECEIPT_DUPLICATE', receiptId);
+    return { ok: true, id: receiptId, fileUrl: existing.file_url || '', duplicate: true, message: 'Receipt saved.' };
+  }
+
+  let fileUrl = clean(payload.fileUrl);
+  let files = Array.isArray(payload.files) ? payload.files : [];
+  if (!files.length && payload.file) files = [payload.file];
+  files = files.filter((f) => f && f.base64Data);
+  if (files.length) {
+    const urls = [];
+    for (let i = 0; i < files.length; i++) {
+      const suffix = files.length > 1 ? '-' + (i + 1) : '';
+      urls.push(await saveBase64File(env, user, files[i], 'receipts', receiptId + suffix));
+    }
+    fileUrl = urls.join('\n');
+  }
+
+  const result = await insertRecord(env, 'receipts', {
+    user_id: user.id, receipt_id: receiptId, timestamp: nowStamp(env),
+    client: clean(payload.client), site: clean(payload.site), receipt_date: clean(payload.receiptDate),
+    vendor: clean(payload.vendor), amount: toNumber(payload.amount), category: clean(payload.category),
+    reimbursable: clean(payload.reimbursable || 'Unknown'), paid_by: '', notes: clean(payload.notes),
+    file_url: fileUrl, ai_status: clean(payload.aiStatus || 'Manual entry'), sync_source: clean(payload.syncSource || 'Online'),
+    invoice_number: clean(payload.invoiceNumber), subtotal: toNumber(payload.subtotal), sales_tax: toNumber(payload.salesTax),
+    payment_method: normalizeReceiptPaymentMethod(payload.paymentMethod),
+    card_last4: clean(payload.cardLast4).replace(/\D/g, '').slice(-4)
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_RECEIPT_DUPLICATE' : 'SAVE_RECEIPT', receiptId);
+  return { ok: true, id: receiptId, fileUrl: fileUrl, duplicate: result.duplicate, message: 'Receipt saved.' };
+}
+
+async function saveNotePhoto(env, user, payload) {
+  payload = payload || {};
+  const noteId = validRecordId(payload.noteId) || makeId('NOTE');
+
+  const existing = await env.DB.prepare('SELECT note_id, file_url FROM notes WHERE user_id = ? AND note_id = ?').bind(user.id, noteId).first();
+  if (existing) {
+    await audit(env, user.id, 'SAVE_NOTE_PHOTO_DUPLICATE', noteId);
+    return { ok: true, id: noteId, fileUrl: existing.file_url || '', duplicate: true, message: 'Note/photo saved.' };
+  }
+
+  let fileUrl = clean(payload.fileUrl);
+  if (payload.file && payload.file.base64Data) {
+    fileUrl = await saveBase64File(env, user, payload.file, 'photos', noteId);
+  }
+
+  const result = await insertRecord(env, 'notes', {
+    user_id: user.id, note_id: noteId, timestamp: nowStamp(env),
+    client: clean(payload.client), site: clean(payload.site), note_date: clean(payload.noteDate),
+    type: clean(payload.type || 'Note'), note: clean(payload.note), file_url: fileUrl,
+    status: clean(payload.status || 'Open'), sync_source: clean(payload.syncSource || 'Online')
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_NOTE_PHOTO_DUPLICATE' : 'SAVE_NOTE_PHOTO', noteId);
+  return { ok: true, id: noteId, fileUrl: fileUrl, duplicate: result.duplicate, message: 'Note/photo saved.' };
+}
+
+async function saveTaxNote(env, user, payload) {
+  payload = payload || {};
+  const taxEventId = validRecordId(payload.taxEventId) || makeId('TAX');
+  const result = await insertRecord(env, 'tax_notes', {
+    user_id: user.id, tax_event_id: taxEventId, timestamp: nowStamp(env),
+    event_date: clean(payload.eventDate), type: clean(payload.type || 'Tax Review'),
+    amount: toNumber(payload.amount), notes: clean(payload.notes), status: clean(payload.status || 'Open')
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_TAX_NOTE_DUPLICATE' : 'SAVE_TAX_NOTE', taxEventId);
+  return { ok: true, id: taxEventId, duplicate: result.duplicate, message: 'Tax note saved.' };
+}
+
+async function saveFeedback(env, ctx, user, payload) {
+  payload = payload || {};
+  if (!clean(payload.message)) throw new ApiError('Feedback message is required.');
+  const feedbackId = validRecordId(payload.feedbackId) || makeId('FDBK');
+  const result = await insertRecord(env, 'feedback', {
+    user_id: user.id, feedback_id: feedbackId, timestamp: nowStamp(env),
+    type: clean(payload.type || 'Suggestion'), message: clean(payload.message),
+    contact: clean(payload.contact), app_version: clean(payload.appVersion),
+    page_url: clean(payload.pageUrl), user_agent: clean(payload.userAgent),
+    sync_source: clean(payload.syncSource || 'Online'), status: clean(payload.status || 'New')
+  });
+  await audit(env, user.id, 'SAVE_FEEDBACK', feedbackId);
+  if (!result.duplicate) {
+    const send = notifyFeedback(env, user, feedbackId, payload);
+    if (ctx) ctx.waitUntil(send); else await send;
+  }
+  return { ok: true, id: feedbackId, duplicate: result.duplicate, message: 'Feedback saved.' };
+}
+
+// Emails new feedback to the owner when the email binding is set up.
+// Without it, feedback is still saved; only the email is skipped.
+async function notifyFeedback(env, user, feedbackId, payload) {
+  if (!env.FEEDBACK_EMAIL || !env.FEEDBACK_TO || !env.FEEDBACK_FROM) return;
+  try {
+    const { EmailMessage } = await import('cloudflare:email');
+    const type = clean(payload.type || 'Suggestion');
+    const subject = '[Bandito Taxito] New ' + type + ' feedback';
+    const lines = [
+      'Bandito Taxito feedback received.', '',
+      'Feedback ID: ' + feedbackId,
+      'Submitted: ' + nowStamp(env),
+      'From user: ' + user.email,
+      'Type: ' + type,
+      'Contact: ' + (clean(payload.contact) || 'Not provided'),
+      'App Version: ' + (clean(payload.appVersion) || 'Not provided'),
+      'Sync Source: ' + clean(payload.syncSource || 'Online'), '',
+      'Message:', clean(payload.message), '',
+      'Page URL:', clean(payload.pageUrl) || 'Not provided', '',
+      'User Agent:', clean(payload.userAgent) || 'Not provided'
+    ];
+    const raw = [
+      'From: Bandito Taxito <' + env.FEEDBACK_FROM + '>',
+      'To: ' + env.FEEDBACK_TO,
+      'Subject: ' + subject.replace(/[\r\n]+/g, ' '),
+      'Message-ID: <' + crypto.randomUUID() + '@' + String(env.FEEDBACK_FROM).split('@')[1] + '>',
+      'Date: ' + new Date().toUTCString(),
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      lines.join('\r\n')
+    ].join('\r\n');
+    await env.FEEDBACK_EMAIL.send(new EmailMessage(env.FEEDBACK_FROM, env.FEEDBACK_TO, raw));
+    await audit(env, user.id, 'SEND_FEEDBACK_EMAIL', feedbackId);
+  } catch (err) {
+    await audit(env, user.id, 'SEND_FEEDBACK_EMAIL_FAILED', feedbackId + ': ' + String(err && err.message || err).slice(0, 200));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Files (R2, private to each user)                                    */
+/* ------------------------------------------------------------------ */
+
+async function saveBase64File(env, user, filePayload, folder, idPrefix) {
+  const safeName = cleanFileName(filePayload.name || idPrefix || 'upload');
+  const contentType = clean(filePayload.mimeType) || 'application/octet-stream';
+  const bytes = base64ToBytes(String(filePayload.base64Data).replace(/^data:[^,]+,/, '').replace(/\s/g, ''));
+  if (!bytes.length) throw new ApiError('Uploaded file is empty.');
+  if (bytes.length > 15 * 1024 * 1024) throw new ApiError('File is too large (15 MB max).');
+  const key = 'u/' + user.id + '/' + folder + '/' + cleanFileName(idPrefix) + '_' + safeName;
+  await env.FILES.put(key, bytes, { httpMetadata: { contentType: contentType } });
+  return '/api/file/' + key;
+}
+
+async function serveFile(env, user, key) {
+  if (!key.startsWith('u/' + user.id + '/') || key.indexOf('..') !== -1) {
+    return json({ ok: false, message: 'File not found.' }, 404);
+  }
+  const obj = await env.FILES.get(key);
+  if (!obj) return json({ ok: false, message: 'File not found.' }, 404);
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set('Cache-Control', 'private, max-age=3600');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  return new Response(obj.body, { headers });
+}
+
+/* ------------------------------------------------------------------ */
+/* Logbook edit / delete / restore                                     */
+/* ------------------------------------------------------------------ */
+
+function logbookConfig(type, id) {
+  type = clean(type).toLowerCase();
+  id = clean(id);
+  const config = LOGBOOK_TYPES[type];
+  if (!config) throw new ApiError('Unsupported logbook entry type.');
+  if (!id) throw new ApiError('Record ID is required.');
+  return { type, id, config };
+}
+
+async function updateLogbookEntry(env, user, payload) {
+  payload = payload || {};
+  const { type, id, config } = logbookConfig(payload.type, payload.id);
+  const updates = payload.updates || {};
+  const sets = [];
+  const values = [];
+  for (const key of Object.keys(config.fields)) {
+    if (!Object.prototype.hasOwnProperty.call(updates, key)) continue;
+    const value = config.numberFields.indexOf(key) !== -1 ? toNumber(updates[key]) : clean(updates[key]);
+    sets.push(config.fields[key] + ' = ?');
+    values.push(dbValue(value));
+  }
+  if (!sets.length) throw new ApiError('No editable fields were supplied.');
+  sets.push('updated_at = ?', 'updated_source = ?');
+  values.push(nowStamp(env), clean(payload.source || 'Logbook controls'));
+
+  const sql = 'UPDATE ' + config.table + ' SET ' + sets.join(', ') + ' WHERE user_id = ? AND ' + config.idCol + ' = ?';
+  const res = await env.DB.prepare(sql).bind(...values, user.id, id).run();
+  if (!res.meta || !res.meta.changes) throw new ApiError('Record not found.', 404);
+  await audit(env, user.id, 'UPDATE_LOGBOOK_ENTRY', type + ':' + id);
+  return { ok: true, id, type, message: 'Logbook entry updated.' };
+}
+
+async function softDeleteLogbookEntry(env, user, payload) {
+  payload = payload || {};
+  const { type, id, config } = logbookConfig(payload.type, payload.id);
+  const stamp = nowStamp(env);
+  const res = await env.DB.prepare('UPDATE ' + config.table + " SET deleted = 'Yes', deleted_at = ?, delete_reason = ?, updated_at = ?, updated_source = ? WHERE user_id = ? AND " + config.idCol + ' = ?')
+    .bind(stamp, clean(payload.reason || 'Deleted from Logbook'), stamp, clean(payload.source || 'Logbook controls'), user.id, id).run();
+  if (!res.meta || !res.meta.changes) throw new ApiError('Record not found.', 404);
+  await audit(env, user.id, 'SOFT_DELETE_LOGBOOK_ENTRY', type + ':' + id);
+  return { ok: true, id, type, message: 'Logbook entry hidden and recoverable.' };
+}
+
+async function restoreLogbookEntry(env, user, payload) {
+  payload = payload || {};
+  const { type, id, config } = logbookConfig(payload.type, payload.id);
+  const res = await env.DB.prepare('UPDATE ' + config.table + " SET deleted = '', deleted_at = '', delete_reason = '', updated_at = ?, updated_source = ? WHERE user_id = ? AND " + config.idCol + ' = ?')
+    .bind(nowStamp(env), clean(payload.source || 'Logbook restore'), user.id, id).run();
+  if (!res.meta || !res.meta.changes) throw new ApiError('Record not found.', 404);
+  await audit(env, user.id, 'RESTORE_LOGBOOK_ENTRY', type + ':' + id);
+  return { ok: true, id, type, message: 'Logbook entry restored.' };
+}
+
+/* ------------------------------------------------------------------ */
+/* Reads: weekly review, logbook, report, settings                     */
+/* ------------------------------------------------------------------ */
+
+const NOT_DELETED = " AND UPPER(COALESCE(deleted, '')) NOT IN ('YES', 'TRUE', '1')";
+
+async function allRows(env, user, table, extra) {
+  const res = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE user_id = ?' + NOT_DELETED + (extra || '')).bind(user.id).all();
+  return res.results || [];
+}
+
+async function getWeeklyReview(env, user) {
+  const work = await allRows(env, user, 'work_log');
+  const receipts = await allRows(env, user, 'receipts');
+  const mileage = await allRows(env, user, 'mileage');
+
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const recentWork = work.filter((r) => dateInRange(r.work_date || r.timestamp, sevenDaysAgo));
+  const recentReceipts = receipts.filter((r) => dateInRange(r.receipt_date || r.timestamp, sevenDaysAgo));
+  const recentMileage = mileage.filter((r) => dateInRange(r.trip_date || r.timestamp, sevenDaysAgo));
+
+  const missingEndTime = recentWork.filter((r) => !r.end_time).length;
+  const missingWorkNotes = recentWork.filter((r) => !r.work_performed && !r.notes).length;
+  const missingReceiptFile = recentReceipts.filter((r) => !r.file_url).length;
+  const missingReceiptAmount = recentReceipts.filter((r) => !r.amount).length;
+  const missingMileage = recentMileage.filter((r) => !r.miles && clean(r.status).toUpperCase() !== 'OPEN').length;
+  const openMileageSessions = mileage.filter((r) => clean(r.status).toUpperCase() === 'OPEN').length;
+
+  return {
+    workLogs: recentWork.length,
+    receipts: recentReceipts.length,
+    mileageLogs: recentMileage.length,
+    missingEndTime, missingWorkNotes, missingReceiptFile, missingReceiptAmount, missingMileage, openMileageSessions,
+    openItems: missingEndTime + missingReceiptFile + missingReceiptAmount + missingMileage + openMileageSessions
+  };
+}
+
+async function getLogbook(env, user, limit) {
+  limit = Math.max(1, Math.min(50, Number(limit) || 25));
+  const recent = async (table, mapper) => (await allRows(env, user, table, ' ORDER BY rowid DESC LIMIT ' + limit)).map(mapper);
+  return {
+    work: await recent('work_log', mapWork),
+    mileage: await recent('mileage', mapMileage),
+    receipts: await recent('receipts', mapReceipt),
+    notes: await recent('notes', mapNote)
+  };
+}
+
+async function getReportData(env, user, payload) {
+  payload = payload || {};
+  const startDate = clean(payload.startDate);
+  const endDate = clean(payload.endDate);
+  const inRange = (value) => {
+    const key = dateKey(value, env);
+    if (!key) return false;
+    if (startDate && key < startDate) return false;
+    if (endDate && key > endDate) return false;
+    return true;
+  };
+
+  const work = (await allRows(env, user, 'work_log')).filter((r) => inRange(r.work_date || r.timestamp)).map(mapWork);
+  const receipts = (await allRows(env, user, 'receipts')).filter((r) => inRange(r.receipt_date || r.timestamp)).map(mapReceipt);
+  const mileage = (await allRows(env, user, 'mileage')).filter((r) => inRange(r.trip_date || r.timestamp)).map(mapMileage);
+  const taxNotes = (await allRows(env, user, 'tax_notes')).filter((r) => inRange(r.event_date || r.timestamp)).map(mapTaxNote);
+
+  return {
+    generatedAt: nowStamp(env),
+    range: { startDate, endDate },
+    summary: buildReportSummary(work, receipts, mileage),
+    expenseByCategory: buildExpenseByCategory(receipts),
+    reimbursements: buildReimbursementSummary(receipts),
+    reviewFlags: buildReportReviewFlags(work, receipts, mileage),
+    missingInfo: buildReportMissingInfo(work, receipts, mileage),
+    work: sortReportRows(work),
+    receipts: sortReportRows(receipts),
+    mileage: sortReportRows(mileage),
+    taxNotes: sortReportRows(taxNotes)
+  };
+}
+
+function sortReportRows(rows) {
+  return (rows || []).sort((a, b) => String(a.date || a.timestamp || '').localeCompare(String(b.date || b.timestamp || '')));
+}
+
+function buildReportSummary(work, receipts, mileage) {
+  const t = work.reduce((acc, r) => {
+    acc.hours += reportNumber(r.hours);
+    acc.billableDays += reportNumber(r.billableDays);
+    acc.estimatedPay += reportNumber(r.estimatedPay);
+    return acc;
+  }, { hours: 0, billableDays: 0, estimatedPay: 0 });
+  const expenseTotal = receipts.reduce((sum, r) => sum + reportNumber(r.amount), 0);
+  const miles = mileage.reduce((sum, r) => sum + reportNumber(r.miles), 0);
+  return {
+    workCount: work.length, receiptCount: receipts.length, mileageCount: mileage.length,
+    hours: round2(t.hours), billableDays: round2(t.billableDays), estimatedPay: round2(t.estimatedPay),
+    expenseTotal: round2(expenseTotal), businessMiles: round2(miles)
+  };
+}
+
+function buildExpenseByCategory(receipts) {
+  const totals = {};
+  receipts.forEach((r) => {
+    const category = clean(r.category || 'Other') || 'Other';
+    totals[category] = (totals[category] || 0) + reportNumber(r.amount);
+  });
+  return Object.keys(totals).sort().map((category) => ({ category, total: round2(totals[category]) }));
+}
+
+function buildReimbursementSummary(receipts) {
+  const s = { Yes: 0, No: 0, Unknown: 0 };
+  receipts.forEach((r) => {
+    const key = Object.prototype.hasOwnProperty.call(s, r.reimbursable) ? r.reimbursable : 'Unknown';
+    s[key] += reportNumber(r.amount);
+  });
+  return { yes: round2(s.Yes), no: round2(s.No), unknown: round2(s.Unknown) };
+}
+
+function buildReportReviewFlags(work, receipts, mileage) {
+  const flags = [];
+  receipts.forEach((r) => {
+    const category = clean(r.category);
+    const hay = [r.vendor, r.category, r.notes, r.aiStatus].join(' ').toLowerCase();
+    if (category === 'Other') addFlag(flags, r, 'Receipt', 'Category is Other.');
+    if (category === 'Meals') addFlag(flags, r, 'Receipt', 'Meals may need CPA review.');
+    if (clean(r.reimbursable) === 'Unknown') addFlag(flags, r, 'Receipt', 'Reimbursement status is Unknown.');
+    if (hay.indexOf('mixed') !== -1 || hay.indexOf('personal') !== -1 || hay.indexOf('split') !== -1) addFlag(flags, r, 'Receipt', 'Possible mixed business/personal expense.');
+    if (['fuel', 'vehicle', 'tire', 'maintenance', 'repair'].some((w) => hay.indexOf(w) !== -1)) addFlag(flags, r, 'Vehicle', 'Vehicle-related expense.');
+    if (['tool', 'equipment', 'computer'].some((w) => hay.indexOf(w) !== -1)) addFlag(flags, r, 'Receipt', 'Tool/equipment purchase may need classification.');
+    if (clean(r.aiStatus).toLowerCase().indexOf('needs cpa review') !== -1) addFlag(flags, r, 'Receipt', r.aiStatus);
+  });
+  mileage.forEach((r) => {
+    if (!r.purpose) addFlag(flags, r, 'Mileage', 'Missing trip purpose.');
+    if (!r.miles) addFlag(flags, r, 'Mileage', 'Missing calculated miles.');
+  });
+  work.forEach((r) => {
+    if (!r.endTime) addFlag(flags, r, 'Work', 'Missing end time.');
+    if (!r.workPerformed && !r.notes) addFlag(flags, r, 'Work', 'Missing work description/notes.');
+  });
+  return flags;
+}
+
+function buildReportMissingInfo(work, receipts, mileage) {
+  const missing = [];
+  receipts.forEach((r) => {
+    if (!r.date) addMissing(missing, r, 'Receipt date');
+    if (!r.vendor) addMissing(missing, r, 'Receipt vendor');
+    if (!r.amount) addMissing(missing, r, 'Receipt amount');
+    if (!r.fileUrl) addMissing(missing, r, 'Receipt proof file');
+    if (r.reimbursable === 'Unknown') addMissing(missing, r, 'Reimbursement status');
+  });
+  mileage.forEach((r) => {
+    if (!r.date) addMissing(missing, r, 'Mileage date');
+    if (!r.miles) addMissing(missing, r, 'Mileage miles');
+    if (!r.purpose) addMissing(missing, r, 'Mileage purpose');
+  });
+  work.forEach((r) => {
+    if (!r.endTime) addMissing(missing, r, 'Work end time');
+    if (!r.workPerformed && !r.notes) addMissing(missing, r, 'Work performed/notes');
+  });
+  return missing;
+}
+
+function addFlag(flags, row, bucket, reason) {
+  flags.push({ bucket, id: row.id || '', date: row.date || row.timestamp || '', title: row.title || row.vendor || row.site || '', reason: clean(reason) });
+}
+
+function addMissing(missing, row, field) {
+  missing.push({ id: row.id || '', date: row.date || row.timestamp || '', title: row.title || row.vendor || row.site || '', field });
+}
+
+async function getTaxSummary(env, user) {
+  const s = await getSettings(env, user);
+  return {
+    reservePercent: s.taxReservePercent || '25',
+    reminderEnabled: s.quarterlyReminderEnabled || 'TRUE',
+    nextReviewDate: s.nextTaxReviewDate || '',
+    note: 'Reminder only. Confirm real tax requirements with CPA/tax preparer.'
+  };
+}
+
+async function seedSettings(env, userId) {
+  const stmts = DEFAULT_SETTINGS.map((row) =>
+    env.DB.prepare('INSERT OR IGNORE INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?)').bind(userId, row[0], row[1], row[2]));
+  await env.DB.batch(stmts);
+}
+
+async function getSettings(env, user) {
+  const res = await env.DB.prepare('SELECT key, value FROM settings WHERE user_id = ?').bind(user.id).all();
+  const settings = {};
+  (res.results || []).forEach((r) => { if (r.key) settings[r.key] = r.value == null ? '' : r.value; });
+  return settings;
+}
+
+async function getClients(env, user) {
+  const res = await env.DB.prepare('SELECT name, default_site, contact, notes FROM clients WHERE user_id = ? AND active = 1 ORDER BY name').bind(user.id).all();
+  return (res.results || []).filter((r) => r.name).map((r) => ({ name: r.name, defaultSite: r.default_site || '', contact: r.contact || '', notes: r.notes || '' }));
+}
+
+/* Row -> API shape (identical field names to Code.gs) */
+
+function mapWork(r) {
+  return {
+    type: 'work', id: v(r.entry_id), timestamp: v(r.timestamp), title: v(r.site || r.client || 'Work Log'),
+    client: v(r.client), site: v(r.site), date: v(r.work_date), startTime: v(r.start_time), endTime: v(r.end_time),
+    hours: v(r.hours), status: v(r.status), workPerformed: v(r.work_performed), notes: v(r.notes),
+    miles: v(r.miles), billableDays: v(r.billable_days), rate: v(r.rate), estimatedPay: v(r.estimated_pay)
+  };
+}
+
+function mapMileage(r) {
+  return {
+    type: 'mileage', id: v(r.mileage_id), timestamp: v(r.timestamp),
+    title: v((r.from_place && r.to_place) ? r.from_place + ' → ' + r.to_place : (r.site || 'Mileage')),
+    client: v(r.client), site: v(r.site), date: v(r.trip_date),
+    startOdometer: v(r.start_odometer), endOdometer: v(r.end_odometer), miles: v(r.miles),
+    from: v(r.from_place), to: v(r.to_place), purpose: v(r.purpose), reimbursed: v(r.reimbursed), notes: v(r.notes),
+    status: v(r.status) || 'Complete'
+  };
+}
+
+function mapReceipt(r) {
+  return {
+    type: 'receipt', id: v(r.receipt_id), timestamp: v(r.timestamp), title: v(r.vendor || r.category || 'Receipt'),
+    client: v(r.client), site: v(r.site), date: v(r.receipt_date), vendor: v(r.vendor), amount: v(r.amount),
+    category: v(r.category), reimbursable: v(r.reimbursable), notes: v(r.notes),
+    invoiceNumber: v(r.invoice_number), subtotal: v(r.subtotal), salesTax: v(r.sales_tax),
+    paymentMethod: v(r.payment_method), cardLast4: v(r.card_last4), fileUrl: v(r.file_url), aiStatus: v(r.ai_status)
+  };
+}
+
+function mapNote(r) {
+  return {
+    type: 'note', id: v(r.note_id), timestamp: v(r.timestamp), title: v(r.type || 'Note / Photo'),
+    client: v(r.client), site: v(r.site), date: v(r.note_date), noteType: v(r.type), note: v(r.note),
+    status: v(r.status), fileUrl: v(r.file_url)
+  };
+}
+
+function mapTaxNote(r) {
+  return {
+    type: 'tax', id: v(r.tax_event_id), timestamp: v(r.timestamp), title: v(r.type || 'Tax Note'),
+    date: v(r.event_date), taxType: v(r.type), amount: v(r.amount), notes: v(r.notes), status: v(r.status)
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Active Work Session / open trip (server copy)                       */
+/* ------------------------------------------------------------------ */
+
+const SESSION_KINDS = ['work', 'mileage'];
+
+async function getActiveSessions(env, user) {
+  const res = await env.DB.prepare('SELECT kind, data, updated_at FROM active_sessions WHERE user_id = ?').bind(user.id).all();
+  const out = {};
+  (res.results || []).forEach((r) => { out[r.kind] = parseJsonSafe(r.data, null); });
+  return out;
+}
+
+async function setActiveSession(env, user, payload) {
+  const kind = clean(payload.kind);
+  if (SESSION_KINDS.indexOf(kind) === -1) throw new ApiError('Unknown session kind.');
+  const data = JSON.stringify(payload.data || {});
+  if (data.length > 20000) throw new ApiError('Session data is too large.');
+  await env.DB.prepare('INSERT INTO active_sessions (user_id, kind, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
+    .bind(user.id, kind, data, nowStamp(env)).run();
+  await audit(env, user.id, 'SET_ACTIVE_SESSION', kind);
+  return { ok: true, kind };
+}
+
+async function clearActiveSession(env, user, payload) {
+  const kind = clean(payload.kind);
+  if (SESSION_KINDS.indexOf(kind) === -1) throw new ApiError('Unknown session kind.');
+  await env.DB.prepare('DELETE FROM active_sessions WHERE user_id = ? AND kind = ?').bind(user.id, kind).run();
+  await audit(env, user.id, 'CLEAR_ACTIVE_SESSION', kind);
+  return { ok: true, kind };
+}
+
+/* ------------------------------------------------------------------ */
+/* Receipt AI (Gemini). The key is a Worker secret, never in the page. */
+/* ------------------------------------------------------------------ */
+
+async function analyzeReceiptDraft(env, ctx, user, payload) {
+  payload = payload || {};
+  const requestId = validateRequestId(payload.requestId);
+  await putDraft(env, user, requestId, { state: 'pending' });
+  try {
+    const draft = await callGeminiReceiptDraft(env, normalizeReceiptAiFiles(payload));
+    await putDraft(env, user, requestId, { state: 'complete', draft });
+    return { ok: true, requestId, state: 'complete', draft };
+  } catch (err) {
+    const message = safeReceiptAiError(err);
+    await putDraft(env, user, requestId, { state: 'error', message });
+    return { ok: true, requestId, state: 'error', message };
+  }
+}
+
+async function getReceiptDraft(env, user, payload) {
+  const requestId = validateRequestId(payload.requestId);
+  const cutoff = new Date(Date.now() - RECEIPT_AI.draftMinutes * 60000).toISOString();
+  const row = await env.DB.prepare('SELECT data FROM receipt_drafts WHERE user_id = ? AND request_id = ? AND created_at >= ?').bind(user.id, requestId, cutoff).first();
+  if (!row) return { ok: true, state: 'pending' };
+  const result = parseJsonSafe(row.data, { state: 'pending' });
+  result.ok = true;
+  return result;
+}
+
+async function putDraft(env, user, requestId, data) {
+  const cutoff = new Date(Date.now() - RECEIPT_AI.draftMinutes * 60000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM receipt_drafts WHERE created_at < ?').bind(cutoff),
+    env.DB.prepare('INSERT INTO receipt_drafts (user_id, request_id, state, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, request_id) DO UPDATE SET state = excluded.state, data = excluded.data')
+      .bind(user.id, requestId, data.state, JSON.stringify(data), new Date().toISOString())
+  ]);
+}
+
+async function callGeminiReceiptDraft(env, filePayloads) {
+  const apiKey = clean(env.GEMINI_API_KEY);
+  if (!apiKey) throw new Error('CONFIG_MISSING');
+  let model = clean(env.GEMINI_RECEIPT_MODEL) || RECEIPT_AI.defaultModel;
+  if (!/^[a-zA-Z0-9._-]+$/.test(model)) model = RECEIPT_AI.defaultModel;
+
+  const prepared = validateReceiptAiFiles(filePayloads);
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  const prompt = [
+    'Read the attached receipt or invoice image(s) and return one JSON object only.',
+    'The images may be multiple proofs for one purchase, such as a detailed invoice plus a credit-card receipt.',
+    'Treat them as one transaction. Do not double-count totals. Prefer detailed invoice lines for purchase notes and the payment slip for payment/card proof.',
+    'Do not use markdown, code fences, commentary, or extra text.',
+    'Use exactly these keys: vendor, receiptDate, invoiceNumber, subtotal, salesTax, totalAmount, paymentMethod, cardLast4, category, client, site, notes, reimbursable, confidence, needsCpaReview, cpaReviewReason, missingFields.',
+    'vendor: visible vendor, shop, restaurant, or service-provider name, otherwise empty string.',
+    'receiptDate: YYYY-MM-DD when visible, otherwise empty string.',
+    'invoiceNumber: only an explicitly labeled receipt or invoice number. Do not use authorization, approval, terminal, merchant, or unrelated reference codes.',
+    'subtotal: printed subtotal as a number. Do not calculate or infer it when it is not shown.',
+    'salesTax: printed sales tax as a number. Do not calculate or infer it when it is not shown.',
+    'totalAmount: final charged total as a number, otherwise 0.',
+    'paymentMethod: exactly Unknown, Card, Cash, Check, Bank / ACH, or Other. Normalize credit card, debit card, Visa, Mastercard, Amex, and Discover to Card.',
+    'cardLast4: exactly four digits only when the last four card digits are visible, otherwise empty string. Never return a full card number.',
+    'category: exactly one of Materials, Fuel, Tools, Meals, Parking/Tolls, Supplies, Other.',
+    'client and site: empty strings unless clearly printed and identifiable on the receipt.',
+    'notes: concise readable purchase summary, maximum 240 characters, with no claim that anything is deductible.',
+    'reimbursable: exactly Unknown, Yes, or No. Use Unknown unless the receipt clearly supports another value.',
+    'confidence: integer from 0 to 100.',
+    'needsCpaReview: boolean.',
+    'cpaReviewReason: short reason or empty string.',
+    'missingFields: array containing only vendor, receiptDate, invoiceNumber, totalAmount, subtotal, salesTax, paymentMethod, cardLast4, category, client, site, notes, reimbursable.',
+    'Do not mark invoiceNumber, subtotal, salesTax, or cardLast4 missing merely because the document does not print them.',
+    'Set needsCpaReview true for low confidence, missing essential fields, uncertain category, meals or entertainment, possible mixed personal/business items, fuel or vehicle ambiguity, or equipment that may need capitalization.',
+    'Do not include full payment-card numbers or unrelated personal information.',
+    'Example shape: {"vendor":"","receiptDate":"","invoiceNumber":"","subtotal":0,"salesTax":0,"totalAmount":0,"paymentMethod":"Unknown","cardLast4":"","category":"Other","client":"","site":"","notes":"","reimbursable":"Unknown","confidence":0,"needsCpaReview":true,"cpaReviewReason":"","missingFields":[]}'
+  ].join(' ');
+
+  const parts = prepared.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.base64 } }));
+  parts.push({ text: prompt });
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 1600 } })
+  });
+  const text = await res.text();
+  if (res.status < 200 || res.status >= 300) {
+    logAiFailure('HTTP_' + res.status, model, text);
+    throw new Error('GEMINI_HTTP_' + res.status);
+  }
+  const body = parseJsonSafe(text, null);
+  if (!body) { logAiFailure('BAD_RESPONSE', model, text); throw new Error('GEMINI_BAD_RESPONSE'); }
+  if (body.promptFeedback && body.promptFeedback.blockReason) { logAiFailure('BLOCKED', model, JSON.stringify(body.promptFeedback)); throw new Error('GEMINI_BLOCKED'); }
+
+  const responseParts = body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts;
+  const modelText = Array.isArray(responseParts)
+    ? responseParts.filter((p) => p && p.thought !== true && typeof p.text === 'string').map((p) => p.text).join('\n').trim()
+    : '';
+  const rawDraft = parseJsonSafe(extractJsonText(modelText), null);
+  if (!rawDraft || typeof rawDraft !== 'object' || Array.isArray(rawDraft)) {
+    logAiFailure('BAD_JSON', model, modelText);
+    throw new Error('GEMINI_BAD_JSON');
+  }
+  return sanitizeReceiptAiDraft(rawDraft);
+}
+
+function extractJsonText(text) {
+  text = String(text || '').replace(/^﻿/, '').trim();
+  if (!text) return '';
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenced && fenced[1]) text = fenced[1].trim();
+  if (parseJsonSafe(text, null)) return text;
+  let start = -1, depth = 0, inString = false, escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') { if (depth === 0) start = i; depth++; continue; }
+    if (ch === '}') {
+      if (depth > 0) depth--;
+      if (depth === 0 && start !== -1) return text.slice(start, i + 1);
+    }
+  }
+  return '';
+}
+
+function logAiFailure(code, model, details) {
+  const safe = String(details || '').replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_API_KEY]').replace(/AQ\.[A-Za-z0-9_-]+/g, '[REDACTED_API_KEY]').slice(0, 5000);
+  console.error('BT_RECEIPT_AI_ERROR code=' + clean(code) + ' model=' + clean(model) + ' details=' + safe);
+}
+
+function normalizeReceiptAiFiles(payload) {
+  let files = Array.isArray(payload.files) ? payload.files : [];
+  if (!files.length && payload.file) files = [payload.file];
+  files = files.filter((f) => f && f.base64Data);
+  if (!files.length) throw new Error('IMAGE_MISSING');
+  return files.slice(0, RECEIPT_AI.maxImageCount);
+}
+
+function validateReceiptAiFiles(files) {
+  files = Array.isArray(files) ? files : [files];
+  if (!files.length) throw new Error('IMAGE_MISSING');
+  if (files.length > RECEIPT_AI.maxImageCount) throw new Error('TOO_MANY_IMAGES');
+  return files.map((f) => {
+    const mimeType = clean(f.mimeType).toLowerCase();
+    if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].indexOf(mimeType) === -1) throw new Error('UNSUPPORTED_IMAGE');
+    const base64 = String(f.base64Data || '').replace(/^data:[^,]+,/, '').replace(/\s/g, '');
+    if (!base64) throw new Error('IMAGE_MISSING');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error('IMAGE_INVALID');
+    const approxBytes = Math.floor(base64.length * 3 / 4);
+    if (!approxBytes || approxBytes > RECEIPT_AI.maxImageBytes) throw new Error('IMAGE_TOO_LARGE');
+    return { mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType, base64 };
+  });
+}
+
+function sanitizeReceiptAiDraft(raw) {
+  raw = raw || {};
+  const missing = Array.isArray(raw.missingFields)
+    ? raw.missingFields.map(clean).filter((val, i, list) => RECEIPT_AI.missingFields.indexOf(val) !== -1 && list.indexOf(val) === i)
+    : [];
+  const vendor = cleanAiText(raw.vendor, 120);
+  let receiptDate = clean(raw.receiptDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDate)) receiptDate = '';
+  const invoiceNumber = cleanAiText(raw.invoiceNumber, 80);
+  const subtotal = roundMoney(raw.subtotal);
+  const salesTax = roundMoney(raw.salesTax);
+  const totalAmount = roundMoney(raw.totalAmount);
+  const paymentMethod = normalizeReceiptPaymentMethod(raw.paymentMethod);
+  let cardLast4 = String(raw.cardLast4 || '').replace(/\D/g, '');
+  cardLast4 = cardLast4.length >= 4 ? cardLast4.slice(-4) : '';
+  if (paymentMethod !== 'Card') cardLast4 = '';
+  let category = clean(raw.category);
+  if (RECEIPT_AI.categories.indexOf(category) === -1) category = 'Other';
+  let reimbursable = clean(raw.reimbursable);
+  if (RECEIPT_AI.reimbursableValues.indexOf(reimbursable) === -1) reimbursable = 'Unknown';
+  const confidence = Math.max(0, Math.min(100, Math.round(Number(raw.confidence) || 0)));
+
+  if (!vendor && missing.indexOf('vendor') === -1) missing.push('vendor');
+  if (!receiptDate && missing.indexOf('receiptDate') === -1) missing.push('receiptDate');
+  if ((totalAmount === '' || Number(totalAmount) <= 0) && missing.indexOf('totalAmount') === -1) missing.push('totalAmount');
+  if (paymentMethod === 'Unknown' && missing.indexOf('paymentMethod') === -1) missing.push('paymentMethod');
+
+  let needsCpaReview = raw.needsCpaReview === true || confidence < 75 || category === 'Meals' || category === 'Other';
+  if (missing.indexOf('vendor') !== -1 || missing.indexOf('receiptDate') !== -1 || missing.indexOf('totalAmount') !== -1) needsCpaReview = true;
+  let cpaReviewReason = cleanAiText(raw.cpaReviewReason, 280);
+  if (needsCpaReview && !cpaReviewReason) {
+    cpaReviewReason = missing.length ? 'Missing or uncertain receipt fields: ' + missing.join(', ') + '.' : 'Category or tax treatment is uncertain.';
+  }
+  if (!needsCpaReview) cpaReviewReason = '';
+
+  return {
+    vendor, receiptDate, invoiceNumber,
+    subtotal: subtotal === '' ? 0 : subtotal,
+    salesTax: salesTax === '' ? 0 : salesTax,
+    totalAmount: totalAmount === '' ? 0 : totalAmount,
+    paymentMethod, cardLast4, category,
+    client: cleanAiText(raw.client, 120), site: cleanAiText(raw.site, 120), notes: cleanAiText(raw.notes, 240),
+    reimbursable, confidence, needsCpaReview, cpaReviewReason, missingFields: missing
+  };
+}
+
+function normalizeReceiptPaymentMethod(value) {
+  const raw = clean(value);
+  const lower = raw.toLowerCase();
+  if (!lower || lower === 'unknown' || lower === 'not shown' || lower === 'not found') return 'Unknown';
+  if (lower.indexOf('cash') !== -1) return 'Cash';
+  if (lower.indexOf('check') !== -1 || lower.indexOf('cheque') !== -1) return 'Check';
+  if (lower.indexOf('ach') !== -1 || lower.indexOf('bank') !== -1 || lower.indexOf('electronic transfer') !== -1) return 'Bank / ACH';
+  if (['card', 'visa', 'mastercard', 'amex', 'discover', 'debit', 'credit'].some((w) => lower.indexOf(w) !== -1)) return 'Card';
+  if (RECEIPT_AI.paymentMethodValues.indexOf(raw) !== -1) return raw;
+  return 'Other';
+}
+
+function validateRequestId(requestId) {
+  requestId = clean(requestId);
+  if (!/^[A-Za-z0-9_-]{12,80}$/.test(requestId)) throw new ApiError('Invalid AI request ID.');
+  return requestId;
+}
+
+function safeReceiptAiError(err) {
+  const m = String((err && err.message) || err || '');
+  if (m.indexOf('CONFIG_MISSING') !== -1) return 'Receipt AI is not set up yet (Gemini key missing). Manual entry still works.';
+  if (m.indexOf('GEMINI_HTTP_400') !== -1) return 'Gemini rejected the receipt request. Manual entry still works.';
+  if (m.indexOf('GEMINI_HTTP_401') !== -1) return 'Gemini rejected the API key. Update the GEMINI_API_KEY secret in Cloudflare.';
+  if (m.indexOf('GEMINI_HTTP_403') !== -1) return 'Gemini API access was denied. Check the API key and project permissions.';
+  if (m.indexOf('GEMINI_HTTP_404') !== -1) return 'The configured Gemini model is unavailable. Check GEMINI_RECEIPT_MODEL.';
+  if (m.indexOf('GEMINI_HTTP_429') !== -1) return 'Gemini free-tier limit reached. Try again later or enter the receipt manually.';
+  if (m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is temporarily unavailable. Try again or enter the receipt manually.';
+  if (m.indexOf('GEMINI_BAD_JSON') !== -1) return 'Gemini returned an unreadable draft response. Retry once or enter the receipt manually.';
+  if (m.indexOf('GEMINI_BAD_RESPONSE') !== -1) return 'Gemini returned an incomplete response. Retry once or enter the receipt manually.';
+  if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'AI reading supports JPG, PNG, and WebP receipt photos.';
+  if (m.indexOf('TOO_MANY_IMAGES') !== -1) return 'AI reading supports up to 4 receipt photos at a time.';
+  if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'Receipt photo is too large for AI reading. Retake it closer or continue manually.';
+  if (m.indexOf('GEMINI_BLOCKED') !== -1) return 'Gemini could not analyze this image. Manual entry remains available.';
+  return 'AI could not read this receipt. Manual entry remains available.';
+}
+
+/* ------------------------------------------------------------------ */
+/* CSV export and nightly backup                                        */
+/* ------------------------------------------------------------------ */
+
+async function exportCsv(env, user, table) {
+  if (EXPORT_TABLES.indexOf(table) === -1) {
+    return json({ ok: false, message: 'Pick one of: ' + EXPORT_TABLES.join(', ') }, 400);
+  }
+  const res = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE user_id = ? ORDER BY rowid').bind(user.id).all();
+  const rows = (res.results || []).map((r) => { const copy = Object.assign({}, r); delete copy.user_id; return copy; });
+  const cols = rows.length ? Object.keys(rows[0]) : await tableColumns(env, table);
+  const lines = [cols.map(csvCell).join(',')].concat(rows.map((r) => cols.map((c) => csvCell(r[c])).join(',')));
+  await audit(env, user.id, 'EXPORT_CSV', table + ' rows=' + rows.length);
+  const filename = 'bandito-' + table.replace(/_/g, '-') + '-' + dateKey(new Date(), env) + '.csv';
+  return new Response('﻿' + lines.join('\r\n') + '\r\n', {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="' + filename + '"',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+async function tableColumns(env, table) {
+  const res = await env.DB.prepare('PRAGMA table_info(' + table + ')').all();
+  return (res.results || []).map((r) => r.name).filter((n) => n !== 'user_id');
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  let s = String(value);
+  // Stop spreadsheet apps from running cell text as a formula.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+async function runNightlyBackup(env) {
+  const dump = { createdAt: new Date().toISOString(), apiVersion: API_VERSION, tables: {} };
+  for (const table of BACKUP_TABLES) {
+    const res = await env.DB.prepare('SELECT * FROM ' + table).all();
+    dump.tables[table] = res.results || [];
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  await env.FILES.put('backups/db-' + day + '.json', JSON.stringify(dump), { httpMetadata: { contentType: 'application/json' } });
+
+  const cutoff = new Date(Date.now() - BACKUP_KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+  const listed = await env.FILES.list({ prefix: 'backups/' });
+  const old = (listed.objects || []).map((o) => o.key).filter((k) => {
+    const m = k.match(/db-(\d{4}-\d{2}-\d{2})\.json$/);
+    return m && m[1] < cutoff;
+  });
+  if (old.length) await env.FILES.delete(old);
+  await audit(env, null, 'NIGHTLY_BACKUP', 'backups/db-' + day + '.json');
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+async function audit(env, userId, action, details) {
+  await env.DB.prepare('INSERT INTO audit_log (user_id, timestamp, action, details) VALUES (?, ?, ?, ?)')
+    .bind(userId, nowStamp(env), action, String(details || '').slice(0, 500)).run();
+}
+
+function json(data, status) {
+  return new Response(JSON.stringify(data || {}), {
+    status: status || 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+  });
+}
+
+function clean(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+}
+
+function v(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+}
+
+function dbValue(value) {
+  return value === '' || value === undefined ? null : value;
+}
+
+function toNumber(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const num = Number(String(value).replace(/[^0-9.-]/g, ''));
+  return isNaN(num) ? '' : num;
+}
+
+function reportNumber(value) {
+  const n = toNumber(value);
+  return n === '' ? 0 : Number(n);
+}
+
+function round2(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function roundMoney(value) {
+  const n = toNumber(value);
+  if (n === '' || Number(n) < 0) return '';
+  return Math.round(Number(n) * 100) / 100;
+}
+
+function cleanAiText(value, max) {
+  return clean(value).replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').slice(0, max);
+}
+
+function calculateMiles(startOdo, endOdo) {
+  if (startOdo === '' || endOdo === '') return '';
+  const miles = Number(endOdo) - Number(startOdo);
+  return miles >= 0 ? miles : '';
+}
+
+function calculateHours(startTime, endTime) {
+  if (!startTime || !endTime) return '';
+  const start = new Date(startTime);
+  const end = new Date(endTime);
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return '';
+  const hours = (end.getTime() - start.getTime()) / 36e5;
+  return hours >= 0 ? Math.round(hours * 100) / 100 : '';
+}
+
+function calculateBillableDays(startDate, endDate) {
+  if (!startDate && !endDate) return '';
+  const start = parseDay(startDate || endDate);
+  const end = parseDay(endDate || startDate);
+  if (start === null || end === null) return '';
+  const days = Math.floor((end - start) / 86400000) + 1;
+  return days > 0 ? days : '';
+}
+
+function parseDay(value) {
+  const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? null : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+function calculateEstimatedPay(payType, billableDays, rate, hours) {
+  if (rate === '' || rate === null || rate === undefined) return '';
+  const type = String(payType || '').toLowerCase();
+  let estimate = '';
+  if (type.indexOf('day') !== -1 && billableDays !== '') estimate = Number(billableDays) * Number(rate);
+  if (type.indexOf('hour') !== -1 && hours !== '') estimate = Number(hours) * Number(rate);
+  return estimate === '' ? '' : Math.round(estimate * 100) / 100;
+}
+
+function dateInRange(value, minDate) {
+  if (!value) return false;
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return false;
+  return date >= minDate;
+}
+
+function zoneParts(date, env) {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: clean(env.APP_TIMEZONE) || 'America/Chicago',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  const p = {};
+  fmt.formatToParts(date).forEach((part) => { p[part.type] = part.value; });
+  return p;
+}
+
+function nowStamp(env) {
+  const p = zoneParts(new Date(), env);
+  return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ':' + p.second;
+}
+
+function dateKey(value, env) {
+  if (!value) return '';
+  if (value instanceof Date) {
+    const p = zoneParts(value, env);
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+  const raw = clean(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return '';
+  const p = zoneParts(d, env);
+  return p.year + '-' + p.month + '-' + p.day;
+}
+
+function makeId(prefix) {
+  return prefix + '-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+}
+
+// IDs from the app: letters, numbers, dashes, underscores only.
+function validRecordId(id) {
+  id = clean(id);
+  return /^[A-Za-z0-9_-]{4,80}$/.test(id) ? id : '';
+}
+
+function cleanFileName(name) {
+  return String(name).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+}
+
+function parseJsonSafe(text, fallback) {
+  try { return JSON.parse(String(text || '')); } catch (err) { return fallback; }
+}
+
+function base64ToBytes(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') {
+    try { return Uint8Array.fromBase64(b64); } catch (err) { throw new ApiError('Uploaded file is not valid.'); }
+  }
+  let bin;
+  try { bin = atob(b64); } catch (err) { throw new ApiError('Uploaded file is not valid.'); }
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64urlToText(s) {
+  return new TextDecoder().decode(b64urlToBytes(s));
+}

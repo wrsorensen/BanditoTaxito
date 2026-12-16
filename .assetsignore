@@ -9,3 +9,8 @@ appsscript.json
 README*.txt
 docs
 releases
+worker
+migrations
+.dev.vars
+.wrangler
+.gitignore

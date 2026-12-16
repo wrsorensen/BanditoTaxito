@@ -1,9 +1,26 @@
-// Cloudflare hosting for the Bandito Taxito frontend (static files only).
-// The backend stays on Google Apps Script. Nothing here talks to it.
+// Bandito Taxito on Cloudflare: app screens (static files) + API (/api).
 {
   "name": "banditotaxito",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-15",
   "assets": {
-    "directory": "."
-  }
+    "directory": ".",
+    "binding": "ASSETS",
+    // Only /api goes to the Worker code; everything else is a plain file.
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "bandito-taxito", "database_id": "cd03098c-7234-4c5b-9132-d82ae746fc35", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "bandito-taxito-files" }
+  ],
+  "vars": {
+    "APP_TIMEZONE": "America/Chicago",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  },
+  // Nightly database backup to R2 at 08:00 UTC (2 AM Central).
+  "triggers": { "crons": ["0 8 * * *"] },
+  "observability": { "enabled": true }
 }
