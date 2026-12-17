@@ -2186,6 +2186,28 @@
     #logbookView .module-action-btn .inline-svg { color: var(--primary); }
     label { font-size: 12px; }
     .report-option { border: 0; border-bottom: 1px solid rgba(212, 179, 125, 0.55); border-radius: 0; background: transparent; }
+    /* ---------- v1.8.0 bottom tab bar ---------- */
+    #quickActionsModule { display: none !important; }
+    .tab-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: none; align-items: flex-end; justify-content: space-around; gap: 2px;
+      padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: rgba(17, 16, 13, 0.96); border-top: 1px solid rgba(248, 223, 170, 0.35);
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: transform 0.15s ease; }
+    body.tabs-on .tab-bar { display: flex; }
+    body.tabs-on.kb-open .tab-bar { transform: translateY(110%); }
+    body.tabs-on { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+    body.tabs-on .toast { bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 40; }
+    .tab-btn { flex: 1 1 0; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px 2px;
+      border: 0; border-radius: 14px; background: transparent; color: #cdb98f; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .tab-btn .inline-svg { width: 24px; height: 24px; }
+    .tab-btn.active { background: linear-gradient(180deg, #e9c874, #c59a45); color: #2b1d10; }
+    .tab-add { flex: 0 0 60px; width: 60px; height: 60px; margin-top: -22px; display: inline-flex; align-items: center; justify-content: center; border: 3px solid rgba(17, 16, 13, 0.96); border-radius: 50%;
+      background: linear-gradient(180deg, #b23a2a, #8a281c); color: #fff8eb; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); cursor: pointer; }
+    .tab-add .inline-svg { width: 30px; height: 30px; stroke-width: 2.6; }
+    .tab-hint { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); max-width: 86vw; padding: 9px 13px; border-radius: 12px; background: #f8dfaa; color: #2b1d10; font-size: 13px; font-weight: 800; text-align: center; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4); }
+    .add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-bottom: 4px; }
+    .add-item { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 1px solid rgba(197, 154, 69, 0.5); border-radius: 14px; background: #fffaf0; color: var(--ink); font: inherit; font-size: 15px; font-weight: 900; cursor: pointer; }
+    .add-item .ui-icon { width: 32px; height: 32px; color: var(--primary); }
+    .add-item-work { grid-column: 1 / -1; flex-direction: row; gap: 12px; background: #f6e3dc; }
+    @media (max-width: 350px) { .tab-btn { font-size: 10px; } .tab-btn .inline-svg { width: 22px; height: 22px; } .tab-add { flex-basis: 54px; width: 54px; height: 54px; } }
   </style>
 </head>
 <body>
@@ -2199,9 +2221,6 @@
         <div class="header-shortcuts" aria-label="App shortcuts">
           <button class="shortcut-button" type="button" onclick="openSettings()" aria-label="Open Settings" title="Settings">
             <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-          </button>
-          <button class="shortcut-button" type="button" onclick="showView('logbookView')" aria-label="Open Logbook" title="Logbook">
-            <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21V5.5z"></path><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5A2.5 2.5 0 0 1 20 21V5.5z"></path><path d="M7 7h2"></path><path d="M15 7h2"></path><path d="M15 11h2"></path><path d="M7 11h2"></path></svg>
           </button>
         </div>
       </div>
@@ -2298,7 +2317,6 @@
     <section id="calendarView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Calendar</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
       </div>
       <div class="cal-month-nav">
         <button class="cal-nav-btn" type="button" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">&lsaquo;</button>
@@ -2313,7 +2331,6 @@
     <section id="logbookView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Logbook</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
       </div>
       <p class="logbook-note">Tap an entry to view details. Use the row button for Edit or Delete.</p>
       <div class="actions compact-actions">
@@ -2362,7 +2379,7 @@
     <section id="startWorkView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title" id="startWorkTitle">Log a Hitch</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <label>Entry Type</label>
       <div class="mode-toggle" role="group" aria-label="Work entry type">
@@ -2436,7 +2453,7 @@
     <section id="endWorkView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">End Work</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <label>Company / Client</label>
       <input id="endClient" list="clientList">
@@ -2509,7 +2526,7 @@
     <section id="receiptView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Add Receipt</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <p class="tiny">AI creates a draft only. In AI Capture, selected photos are sent to Google Gemini for reading. Use Manual when proof is too rough to read.</p>
       <label>Receipt Mode</label>
@@ -2617,7 +2634,7 @@
     <section id="mileageView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title" id="mileageViewTitle">Add Mileage</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <input type="hidden" id="mileageResumeId" value="">
       <label>Company / Client</label>
@@ -2673,7 +2690,7 @@
     <section id="noteView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Add Note / Photo</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <label>Photo / File</label>
       <label class="file-drop" for="noteFile"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Add a photo or file</span><span class="file-drop-name" data-file-name-for="noteFile" data-empty-text="Camera, photos, or PDF">Camera, photos, or PDF</span></span></label>
@@ -2702,7 +2719,7 @@
     <section id="taxView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Tax Helper</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <p class="tiny">Reminder/helper only. This does not replace a CPA or tax preparer.</p>
       <label>Review Date</label>
@@ -2728,7 +2745,6 @@
     <section id="reportView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Reports</h2>
-        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
       </div>
       <label>Report Type</label>
       <select id="reportType" onchange="updateReportTypeUi()">
@@ -2877,11 +2893,6 @@
         </div>
         <p class="settings-note">Choose what appears. On the dashboard, hold a module and drag it to change the order.</p>
         <div class="settings-list">
-          <label class="settings-option"><span>Receipt</span><input type="checkbox" data-dashboard-pref="receipt"></label>
-          <label class="settings-option"><span>Mileage</span><input type="checkbox" data-dashboard-pref="mileage"></label>
-          <label class="settings-option"><span>Note / Photo</span><input type="checkbox" data-dashboard-pref="notePhoto"></label>
-          <label class="settings-option"><span>Tax Helper</span><input type="checkbox" data-dashboard-pref="taxHelper"></label>
-          <label class="settings-option"><span>Reports</span><input type="checkbox" data-dashboard-pref="reports"></label>
           <label class="settings-option"><span>Work Session</span><input type="checkbox" data-dashboard-pref="workSession"></label>
           <label class="settings-option"><span>Calendar</span><input type="checkbox" data-dashboard-pref="calendar"></label>
           <label class="settings-option"><span>Bandito Review</span><input type="checkbox" data-dashboard-pref="weeklyReview"></label>
@@ -3003,6 +3014,32 @@
     </div>
   </div>
 
+  <nav id="tabBar" class="tab-bar" aria-label="Main navigation">
+    <button type="button" class="tab-btn" data-tab="homeView" onclick="tabGo('homeView')"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"></path><path d="M5 10v10h5v-6h4v6h5V10"></path></svg><span>Home</span></button>
+    <button type="button" class="tab-btn" data-tab="calendarView" onclick="tabGo('calendarView')"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18"></path><path d="M8 3v4"></path><path d="M16 3v4"></path></svg><span>Calendar</span></button>
+    <button type="button" class="tab-add" onclick="openAddSheet()" aria-label="Add: receipt, mileage, note, tax note, or start work"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+    <button type="button" class="tab-btn" data-tab="logbookView" onclick="tabGo('logbookView')"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21V5.5z"></path><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5A2.5 2.5 0 0 1 20 21V5.5z"></path></svg><span>Logbook</span></button>
+    <button type="button" class="tab-btn" data-tab="reportView" onclick="tabGo('reportView')"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11"></path><path d="M12 20V4"></path><path d="M19 20v-6"></path></svg><span>Reports</span></button>
+    <div id="tabHint" class="tab-hint hidden">Tap + to add a receipt, trip, note, or start work</div>
+  </nav>
+
+  <div id="addSheet" class="logbook-control-overlay cal-day-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle" onclick="if (event.target.id === 'addSheet') closeAddSheet()">
+    <div class="logbook-control-sheet cal-day-sheet">
+      <div class="cal-grip" aria-hidden="true"></div>
+      <div class="cal-day-head">
+        <h2 class="logbook-control-title" id="addSheetTitle">Add</h2>
+        <button class="settings-close" type="button" onclick="closeAddSheet()" aria-label="Close"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
+      </div>
+      <div class="add-grid">
+        <button type="button" class="add-item" onclick="addSheetGo('receiptView')"><span class="ui-icon tool-icon icon-receipt" aria-hidden="true"></span><span>Receipt</span></button>
+        <button type="button" class="add-item" onclick="addSheetGo('mileageView')"><span class="ui-icon tool-icon icon-mileage" aria-hidden="true"></span><span>Mileage</span></button>
+        <button type="button" class="add-item" onclick="addSheetGo('noteView')"><span class="ui-icon tool-icon icon-note-photo" aria-hidden="true"></span><span>Note / Photo</span></button>
+        <button type="button" class="add-item" onclick="addSheetGo('taxView')"><span class="ui-icon tool-icon icon-tax" aria-hidden="true"></span><span>Tax Helper</span></button>
+        <button type="button" class="add-item add-item-work" onclick="addSheetGo('work')"><span class="ui-icon work-icon icon-start-work" aria-hidden="true"></span><span id="addSheetWorkLabel">Start Work</span></button>
+      </div>
+    </div>
+  </div>
+
   <div id="calendarDay" class="logbook-control-overlay cal-day-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="calDayTitle" onclick="if (event.target.id === 'calendarDay') closeCalendarDay()">
     <div class="logbook-control-sheet cal-day-sheet">
       <div class="cal-grip" aria-hidden="true"></div>
@@ -3099,7 +3136,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.7.1';
+    const UI_VERSION = 'v1.8.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3144,6 +3181,7 @@
     document.addEventListener('keydown', function(event) {
       if (event.key === 'Escape') {
         if (appConfirmResolve) { appConfirmAnswer(false); return; }
+        if (addSheetOpen()) { closeAddSheet(); return; }
         closeSettings();
         const lc = document.getElementById('logbookControls');
         if (lc && !lc.classList.contains('hidden')) { closeLogbookControls(); return; }
@@ -3165,6 +3203,8 @@
       setBanditoLoadingState();
       applyReceiptMode(getReceiptMode(), false);
       renderCalendarWeek();
+      updateTabBar();
+      setTimeout(showTabHint, 1200);
 
       apiGet('initialData')
         .then(function(data) {
@@ -3561,11 +3601,12 @@
 
     function updateSettingsSummaries() {
       const prefs = getDashboardPreferences();
-      const visibleCount = Object.keys(DEFAULT_DASHBOARD_PREFS).filter(function(key) {
+      const moduleKeys = ['workSession', 'calendar', 'weeklyReview'];
+      const visibleCount = moduleKeys.filter(function(key) {
         return prefs[key] !== false;
       }).length;
       const dashboardMeta = document.getElementById('settingsDashboardMeta');
-      if (dashboardMeta) dashboardMeta.textContent = visibleCount + ' of ' + Object.keys(DEFAULT_DASHBOARD_PREFS).length + ' items shown';
+      if (dashboardMeta) dashboardMeta.textContent = visibleCount + ' of ' + moduleKeys.length + ' items shown';
       const logbookPrefs = getLogbookPreferences();
       const logbookMeta = document.getElementById('settingsLogbookMeta');
       if (logbookMeta) logbookMeta.textContent = logbookViewLabel(logbookPrefs.defaultView) + (logbookPrefs.compactRows ? ' - compact rows' : ' - comfortable rows');
@@ -3829,6 +3870,91 @@
       toast('Dashboard order saved.');
     }
 
+    // Tabs are top-level places. A form opened from a tab remembers that tab,
+    // so Back returns there. Each entry in viewStack owns one history layer.
+    const TAB_VIEWS = ['homeView', 'calendarView', 'logbookView', 'reportView'];
+    let viewStack = [];
+
+    function syncViewStack(id) {
+      const isTab = TAB_VIEWS.indexOf(id) >= 0;
+      const tabPart = viewStack.filter(function(v) { return TAB_VIEWS.indexOf(v) >= 0; }).slice(0, 1);
+      const target = id === 'homeView' ? [] : (isTab ? [id] : tabPart.concat(id));
+      const diff = target.length - viewStack.length;
+      for (let i = 0; i < diff; i++) pushAppLayer(id);
+      for (let i = 0; i < -diff; i++) dropAppLayer();
+      viewStack = target;
+    }
+
+    function backDestination() {
+      return viewStack.length > 1 ? viewStack[viewStack.length - 2] : 'homeView';
+    }
+
+    function updateTabBar() {
+      document.body.classList.toggle('tabs-on', TAB_VIEWS.indexOf(currentViewId) >= 0);
+      document.querySelectorAll('#tabBar [data-tab]').forEach(function(btn) {
+        const active = btn.getAttribute('data-tab') === currentViewId;
+        btn.classList.toggle('active', active);
+        if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+      });
+    }
+
+    function tabGo(id) {
+      hideTabHint(true);
+      if (id === currentViewId) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (id === 'calendarView') calState.month = today().slice(0, 7);
+      showView(id);
+    }
+
+    /* ---------- "+" add sheet ---------- */
+    function addSheetOpen() {
+      const el = document.getElementById('addSheet');
+      return !!el && !el.classList.contains('hidden');
+    }
+    function openAddSheet() {
+      hideTabHint(true);
+      if (addSheetOpen()) return;
+      updateWorkToggle();
+      document.getElementById('addSheet').classList.remove('hidden');
+      document.body.classList.add('modal-open');
+      pushAppLayer('add-sheet');
+    }
+    function closeAddSheet(fromBack) {
+      if (!addSheetOpen()) return;
+      document.getElementById('addSheet').classList.add('hidden');
+      if (fromBack !== true) dropAppLayer();
+      document.body.classList.remove('modal-open');
+    }
+    function addSheetGo(target) {
+      closeAddSheet();
+      if (target === 'work') openWork(); else showView(target);
+    }
+
+    // One-time hint under the "+".
+    function showTabHint() {
+      try { if (localStorage.getItem('bt_tab_hint_seen')) return; } catch (e) { return; }
+      const hint = document.getElementById('tabHint');
+      if (!hint || currentViewId !== 'homeView') return;
+      hint.classList.remove('hidden');
+      setTimeout(function() { hideTabHint(true); }, 9000);
+    }
+    function hideTabHint(remember) {
+      const hint = document.getElementById('tabHint');
+      if (hint) hint.classList.add('hidden');
+      if (remember) { try { localStorage.setItem('bt_tab_hint_seen', '1'); } catch (e) {} }
+    }
+
+    // Hide the tab bar while typing so the keyboard never stacks on top of it.
+    document.addEventListener('focusin', function(event) {
+      const t = event.target;
+      if (t && t.matches && t.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]), textarea, select')) document.body.classList.add('kb-open');
+    });
+    document.addEventListener('focusout', function() {
+      setTimeout(function() {
+        const a = document.activeElement;
+        if (!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select'))) document.body.classList.remove('kb-open');
+      }, 150);
+    });
+
     function showView(id, options) {
       options = options || {};
       const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'reportView', 'logbookView', 'calendarView'];
@@ -3853,11 +3979,9 @@
         if (nd && !nd.value) nd.value = localStorage.getItem(NORMAL_DAY_KEY) || '12';
       }
       document.body.classList.toggle('inner-view', id !== 'homeView');
-      if (!options.fromBack) {
-        if (id !== 'homeView' && currentViewId === 'homeView' && !options.reuseLayer) pushAppLayer(id);
-        else if (id === 'homeView' && currentViewId !== 'homeView') dropAppLayer();
-      }
+      if (!options.fromBack) syncViewStack(id);
       currentViewId = id;
+      updateTabBar();
       refreshFileDropLabels();
       viewSnapshot = FORM_VIEWS.indexOf(id) >= 0 ? snapshotView(id) : null;
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -4138,12 +4262,13 @@
 
     // Goes Home from a screen, asking first if the form has unsaved changes.
     function leaveCurrentView() {
-      if (!viewHasChanges()) { showView('homeView'); return; }
-      appConfirm(LEAVE_CONFIRM).then(function(yes) { if (yes) showView('homeView'); });
+      const dest = backDestination();
+      if (!viewHasChanges()) { showView(dest); return; }
+      appConfirm(LEAVE_CONFIRM).then(function(yes) { if (yes) showView(dest); });
     }
 
     document.addEventListener('click', function(event) {
-      if (currentViewId === 'homeView') return;
+      if (TAB_VIEWS.indexOf(currentViewId) >= 0) return;
       if (document.body.classList.contains('modal-open')) return;
       const target = event.target;
       if (!target || !target.closest) return;
@@ -4188,17 +4313,22 @@
       appLayerDepth = Math.max(0, appLayerDepth - 1);
       const confirmBox = document.getElementById('appConfirm');
       if (confirmBox && !confirmBox.classList.contains('hidden')) { pushAppLayer('confirm-guard'); appConfirmAnswer(false); return; }
+      if (addSheetOpen()) { closeAddSheet(true); return; }
       const logbookControls = document.getElementById('logbookControls');
       if (logbookControls && !logbookControls.classList.contains('hidden')) { closeLogbookControls(true); return; }
       const calDay = document.getElementById('calendarDay');
       if (calDay && !calDay.classList.contains('hidden')) { closeCalendarDay(true); return; }
       const settings = document.getElementById('appSettings');
       if (settings && !settings.classList.contains('hidden')) { closeSettings(true); return; }
-      if (currentViewId !== 'homeView') {
-        if (!viewHasChanges()) { showView('homeView', { fromBack: true }); return; }
+      if (viewStack.length) {
+        const stepBack = function() {
+          viewStack.pop();
+          showView(viewStack.length ? viewStack[viewStack.length - 1] : 'homeView', { fromBack: true });
+        };
+        if (!viewHasChanges()) { stepBack(); return; }
         pushAppLayer(currentViewId);
         appConfirm(LEAVE_CONFIRM).then(function(yes) {
-          if (yes) { dropAppLayer(); showView('homeView', { fromBack: true }); }
+          if (yes) { dropAppLayer(); stepBack(); }
         });
       }
     });
@@ -4423,6 +4553,8 @@
       helper.textContent = active ? 'Close the trail.' : 'Ride out.';
       const btn = document.getElementById('workToggleButton');
       if (btn) btn.classList.toggle('end', active);
+      const sheetLabel = document.getElementById('addSheetWorkLabel');
+      if (sheetLabel) sheetLabel.textContent = active ? 'End Work' : 'Start Work';
     }
 
     function startWork() {
