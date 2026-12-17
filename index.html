@@ -2063,6 +2063,9 @@
       flex: 0 0 auto; padding: 8px 12px; border-radius: 999px;
       background: #fff1df; color: var(--primary-dark); font-size: 12px; font-weight: 900; white-space: nowrap;
     }
+
+    /* ---------- v1.5.0 ---------- */
+    #hitchEstimateBox { margin-top: 0; min-height: 44px; display: flex; align-items: center; }
   </style>
 </head>
 <body>
@@ -2215,13 +2218,58 @@
 
     <section id="startWorkView" class="card hidden">
       <div class="section-head">
-        <h2 class="section-title">Start Work</h2>
+        <h2 class="section-title" id="startWorkTitle">Log a Hitch</h2>
         <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
       </div>
+      <label>Entry Type</label>
+      <div class="mode-toggle" role="group" aria-label="Work entry type">
+        <button id="workModeHitch" type="button" onclick="setWorkEntryMode('hitch')">Hitch (dates)</button>
+        <button id="workModeClock" type="button" onclick="setWorkEntryMode('clock')">Clock in</button>
+      </div>
       <label>Company / Client</label>
-      <input id="startClient" list="clientList" placeholder="Default company/client if set">
+      <input id="startClient" list="clientList" placeholder="Default company/client if set" onchange="applyUsualHitchLength()">
       <label>Project / Site</label>
       <input id="startSite" placeholder="Jobsite, plant, unit, location">
+      <div id="hitchFields">
+        <div class="row">
+          <div>
+            <label>Hitch Start Date</label>
+            <input id="hitchStartDate" type="date" onchange="updateHitchEndFromLength()">
+          </div>
+          <div>
+            <label>Usual Hitch Length <span class="tiny">(days)</span></label>
+            <input id="hitchLength" inputmode="numeric" placeholder="14" oninput="updateHitchEndFromLength()">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Hitch End Date</label>
+            <input id="hitchEndDate" type="date" onchange="updateHitchDays()">
+          </div>
+          <div>
+            <label>Billable Days</label>
+            <input id="hitchBillableDays" inputmode="decimal" oninput="hitchDaysTouched = true; updateHitchEstimate()">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Day Rate</label>
+            <input id="hitchRate" inputmode="decimal" placeholder="Optional" oninput="updateHitchEstimate()">
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <div class="estimate-box" id="hitchEstimateBox">Estimated pay: &mdash;</div>
+          </div>
+        </div>
+        <p class="tiny">Billable days fill in from the dates. Change them if you were paid for a different number.</p>
+        <label>Work Performed / Notes</label>
+        <textarea id="hitchNotes" placeholder="Optional"></textarea>
+        <div class="actions">
+          <button class="btn" type="button" onclick="saveHitch()">Save Hitch</button>
+          <button class="btn secondary" type="button" onclick="showView('homeView')">Cancel</button>
+        </div>
+      </div>
+      <div id="clockFields">
       <label>Start Time</label>
       <input id="startTime" type="datetime-local">
       <input id="startWorkDate" type="hidden">
@@ -2245,6 +2293,7 @@
       <div class="actions">
         <button class="btn" onclick="startWork()">Save Start</button>
         <button class="btn secondary" onclick="showView('homeView')">Cancel</button>
+      </div>
       </div>
     </section>
 
@@ -2297,6 +2346,13 @@
           <label>Rate</label>
           <input id="endRate" inputmode="decimal" placeholder="Optional" oninput="updatePayEstimate()">
         </div>
+      </div>
+      <div class="row" id="normalDayRow">
+        <div>
+          <label>Normal Day <span class="tiny">(hours)</span></label>
+          <input id="normalDayHours" inputmode="decimal" placeholder="12">
+        </div>
+        <div></div>
       </div>
       <div class="estimate-box" id="payEstimateBox">Estimated pay: &mdash;</div>
       <label>Status</label>
@@ -2840,6 +2896,7 @@
             <div class="logbook-edit-field" data-logbook-edit-field="status"><label for="logbookEditStatus">Status</label><input id="logbookEditStatus"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="startTime"><label for="logbookEditStartTime">Start</label><input id="logbookEditStartTime" type="datetime-local"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="endTime"><label for="logbookEditEndTime">End</label><input id="logbookEditEndTime" type="datetime-local"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="billableDays"><label for="logbookEditBillableDays">Billable Days</label><input id="logbookEditBillableDays" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="hours"><label for="logbookEditHours">Hours <span class="tiny">(auto from times)</span></label><input id="logbookEditHours" inputmode="decimal"></div>
             <p class="tiny logbook-edit-field full hidden" data-logbook-edit-field="blocksNote" id="logbookEditBlocksNote"></p>
             <div class="logbook-edit-field full" data-logbook-edit-field="workPerformed"><label for="logbookEditWorkPerformed">Work Performed</label><textarea id="logbookEditWorkPerformed"></textarea></div>
@@ -2886,7 +2943,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.4.0';
+    const UI_VERSION = 'v1.5.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3621,6 +3678,11 @@
         applyReceiptContextDefaults();
       }
       if (id === 'reportView') setDefaultReportDates();
+      if (id === 'startWorkView') applyWorkEntryMode(getWorkEntryMode());
+      if (id === 'endWorkView') {
+        const nd = document.getElementById('normalDayHours');
+        if (nd && !nd.value) nd.value = localStorage.getItem(NORMAL_DAY_KEY) || '12';
+      }
       document.body.classList.toggle('inner-view', id !== 'homeView');
       if (!options.fromBack) {
         if (id !== 'homeView' && currentViewId === 'homeView') pushAppLayer(id);
@@ -3728,6 +3790,126 @@
       box.addEventListener('click', function(event) { if (event.target === box) appConfirmAnswer(false); });
     });
 
+    /* ---------- Work entry type: Hitch (dates only) or Clock in ---------- */
+    const WORK_MODE_KEY = 'bt_work_entry_mode';
+    const HITCH_LENGTH_KEY = 'bt_hitch_length_by_client';
+    const NORMAL_DAY_KEY = 'bt_normal_day_hours';
+    let hitchDaysTouched = false;
+
+    function getWorkEntryMode() {
+      try { return localStorage.getItem(WORK_MODE_KEY) === 'clock' ? 'clock' : 'hitch'; } catch (e) { return 'hitch'; }
+    }
+    function setWorkEntryMode(mode) {
+      try { localStorage.setItem(WORK_MODE_KEY, mode); } catch (e) {}
+      applyWorkEntryMode(mode);
+    }
+    function applyWorkEntryMode(mode) {
+      const hitch = mode !== 'clock';
+      document.getElementById('hitchFields').classList.toggle('hidden', !hitch);
+      document.getElementById('clockFields').classList.toggle('hidden', hitch);
+      document.getElementById('workModeHitch').classList.toggle('active', hitch);
+      document.getElementById('workModeClock').classList.toggle('active', !hitch);
+      document.getElementById('startWorkTitle').textContent = hitch ? 'Log a Hitch' : 'Start Work';
+      if (hitch) {
+        if (!val('startClient')) document.getElementById('startClient').value = defaultClient();
+        if (!val('hitchStartDate')) document.getElementById('hitchStartDate').value = today();
+        if (!val('hitchRate')) document.getElementById('hitchRate').value = defaultRate();
+        applyUsualHitchLength();
+      }
+      viewSnapshot = snapshotView('startWorkView');
+    }
+    function hitchLengths() {
+      try { return JSON.parse(localStorage.getItem(HITCH_LENGTH_KEY) || '{}') || {}; } catch (e) { return {}; }
+    }
+    function applyUsualHitchLength() {
+      const input = document.getElementById('hitchLength');
+      if (!input) return;
+      const saved = hitchLengths()[(val('startClient') || '').toLowerCase()] || hitchLengths()._last;
+      input.value = saved || input.value || '14';
+      updateHitchEndFromLength();
+    }
+    function addDays(dateText, days) {
+      const parts = String(dateText || '').split('-').map(Number);
+      if (parts.length !== 3 || !parts[0]) return '';
+      const d = new Date(parts[0], parts[1] - 1, parts[2] + days);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function updateHitchEndFromLength() {
+      const len = parseInt(val('hitchLength'), 10);
+      if (val('hitchStartDate') && len > 0) document.getElementById('hitchEndDate').value = addDays(val('hitchStartDate'), len - 1);
+      hitchDaysTouched = false;
+      updateHitchDays();
+    }
+    function updateHitchDays() {
+      if (!hitchDaysTouched) document.getElementById('hitchBillableDays').value = calculateBillableDaysClient(val('hitchStartDate'), val('hitchEndDate')) || '';
+      updateHitchEstimate();
+    }
+    function updateHitchEstimate() {
+      const box = document.getElementById('hitchEstimateBox');
+      const days = Number(val('hitchBillableDays'));
+      const rate = Number(val('hitchRate'));
+      box.textContent = days && rate ? 'Estimated pay: $' + (days * rate).toFixed(2) : 'Estimated pay: \u2014';
+    }
+    function saveHitch() {
+      const client = val('startClient') || defaultClient();
+      const site = val('startSite');
+      const start = val('hitchStartDate');
+      const end = val('hitchEndDate') || start;
+      if (!site) { toast('Project/site is required.'); return; }
+      if (!start) { toast('Pick the hitch start date.'); return; }
+      if (end < start) { toast('End date is before the start date.'); return; }
+      const len = parseInt(val('hitchLength'), 10);
+      if (len > 0) {
+        const map = hitchLengths();
+        map[(client || '').toLowerCase()] = len;
+        map._last = len;
+        try { localStorage.setItem(HITCH_LENGTH_KEY, JSON.stringify(map)); } catch (e) {}
+      }
+      const payload = {
+        client: client, site: site, workDate: start,
+        startTime: '', endTime: '', status: 'Complete',
+        workPerformed: val('hitchNotes'), notes: '',
+        startOdometer: '', endOdometer: '', readyForReport: 'No',
+        payType: 'Day rate', workSpan: 'Hitch',
+        workStartDate: start, workEndDate: end,
+        billableDays: val('hitchBillableDays') || calculateBillableDaysClient(start, end),
+        rate: val('hitchRate')
+      };
+      submitOrQueue('workLog', payload, 'Hitch saved.');
+      ['startSite', 'hitchNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
+      document.getElementById('hitchStartDate').value = '';
+      viewSnapshot = null;
+      showView('homeView');
+    }
+
+    /* ---------- In-app choice dialog (3+ answers) ---------- */
+    function appChoose(opts) {
+      const box = document.getElementById('appConfirm');
+      const actions = box.querySelector('.app-confirm-actions');
+      document.getElementById('appConfirmTitle').textContent = opts.title || 'Choose';
+      document.getElementById('appConfirmText').textContent = opts.text || '';
+      const fixed = Array.from(actions.children);
+      fixed.forEach(function(b) { b.classList.add('hidden'); });
+      const extra = [];
+      const finish = function() {
+        extra.forEach(function(b) { b.remove(); });
+        fixed.forEach(function(b) { b.classList.remove('hidden'); });
+      };
+      return new Promise(function(resolve) {
+        (opts.choices || []).forEach(function(choice, i) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn' + (i === 0 ? '' : ' secondary');
+          b.textContent = choice.label;
+          b.addEventListener('click', function() { appConfirmResolve = null; box.classList.add('hidden'); finish(); resolve(choice.value); });
+          actions.appendChild(b);
+          extra.push(b);
+        });
+        box.classList.remove('hidden');
+        appConfirmResolve = function() { finish(); resolve(null); };
+      });
+    }
+
     /* ---------- Reports: select all buckets ---------- */
     function updateReportSelectAll() {
       const all = document.getElementById('reportSelectAll');
@@ -3827,7 +4009,46 @@
       showView('homeView');
     }
 
+    // Day-rate session whose last day ran short: ask whether to bill it.
     function endWork() {
+      const active = getActiveSession() || {};
+      const payType = val('endPayType') || active.payType || defaultPayType();
+      const normal = Number(val('normalDayHours')) || 12;
+      try { localStorage.setItem(NORMAL_DAY_KEY, String(normal)); } catch (e) {}
+      const lastDay = lastDayHours(active.startTime, val('endTime'));
+      const daysNow = Number(val('billableDays') || calculateBillableDaysClient(val('workStartDate'), val('workEndDate'))) || 0;
+      if (String(payType).toLowerCase().indexOf('day') !== -1 && lastDay !== '' && lastDay < normal && daysNow > 0) {
+        const hoursText = (Math.round(lastDay * 10) / 10) + ' hrs';
+        appChoose({
+          title: 'Short last day (' + hoursText + ')',
+          text: 'Your normal day is ' + normal + ' hrs. How should the last day count? You can change billable days later in the Logbook.',
+          choices: [
+            { label: 'Full day', value: 0 },
+            { label: 'Half day', value: 0.5 },
+            { label: "Don't bill it", value: 1 }
+          ]
+        }).then(function(minus) {
+          if (minus === null) return;
+          const days = Math.max(0, daysNow - minus);
+          document.getElementById('billableDays').value = String(days);
+          endWorkNow();
+        });
+        return;
+      }
+      endWorkNow();
+    }
+
+    // Hours worked on the calendar day the session ended.
+    function lastDayHours(startValue, endValue) {
+      const start = new Date(startValue);
+      const end = new Date(endValue);
+      if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) return '';
+      const dayStart = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+      const from = start > dayStart ? start : dayStart;
+      return (end.getTime() - from.getTime()) / 36e5;
+    }
+
+    function endWorkNow() {
       const active = getActiveSession() || {};
       const payload = {
         client: val('endClient') || active.client,
@@ -4611,8 +4832,8 @@
         ['Expense total', money(summary.expenseTotal)],
         ['Mileage logs', summary.mileageCount || 0],
         ['Business miles', numberText(summary.businessMiles)],
-        ['Hours', numberText(summary.hours)],
-        ['Billable days', numberText(summary.billableDays)]
+        ['Billable days (day rate)', numberText(summary.billableDays)],
+        ['Hours (hourly)', numberText(summary.hourlyHours !== undefined ? summary.hourlyHours : summary.hours)]
       ];
       return '<section class="report-section"><h3>Summary</h3><div class="report-grid">' + stats.map(function(stat) {
         return '<div class="report-stat"><strong>' + escapeHtml(stat[1]) + '</strong><span>' + escapeHtml(stat[0]) + '</span></div>';
@@ -4620,8 +4841,11 @@
     }
 
     function renderReportWork(rows) {
-      return reportSection('Work / Income', rows, ['Date', 'Client', 'Site', 'Hours', 'Billable Days', 'Estimated Pay'], function(row) {
-        return [formatReportDate(row.date), row.client, row.site, numberText(row.hours), numberText(row.billableDays), money(row.estimatedPay)];
+      return reportSection('Work / Income', rows, ['Date', 'Client', 'Site', 'Billed', 'Hours Worked', 'Estimated Pay'], function(row) {
+        const dates = row.workStartDate && row.workEndDate && row.workStartDate !== row.workEndDate
+          ? formatReportDate(row.workStartDate) + ' \u2013 ' + formatReportDate(row.workEndDate) : formatReportDate(row.date);
+        const billed = isDayRate(row) ? daysText(row.billableDays) : (row.hours ? numberText(row.hours) + ' hrs' : '');
+        return [dates, row.client, row.site, billed, numberText(row.hours), money(row.estimatedPay)];
       });
     }
 
@@ -5026,6 +5250,15 @@
       }).join(', ');
     }
 
+    function isDayRate(item) {
+      return String((item && item.payType) || '').toLowerCase().indexOf('day') !== -1;
+    }
+    function daysText(value) {
+      const n = Number(value);
+      if (!value && value !== 0) return '';
+      return n === 1 ? '1 day' : n + ' days';
+    }
+
     function labelForLogbookType(type) {
       return { work: 'Work Log', mileage: 'Mileage', receipt: 'Receipt', note: 'Note / Photo' }[type] || 'Record';
     }
@@ -5056,7 +5289,7 @@
       const item = selectedLogbookEntry;
       if (!item) return;
       const fieldsByType = {
-        work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
+        work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'from', 'to', 'purpose', 'notes'],
         receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status']
@@ -5074,6 +5307,7 @@
       setInputValue('logbookEditStartTime', String(item.startTime || '').slice(0, 16));
       setInputValue('logbookEditEndTime', String(item.endTime || '').slice(0, 16));
       setInputValue('logbookEditHours', item.hours);
+      setInputValue('logbookEditBillableDays', item.billableDays);
       const hoursInput = document.getElementById('logbookEditHours');
       if (hoursInput) hoursInput.dataset.original = hoursInput.value;
       const blocksNote = document.getElementById('logbookEditBlocksNote');
@@ -5132,6 +5366,7 @@
       // Hours are only sent when typed in; otherwise the server works them out from the times.
       const hoursInput = document.getElementById('logbookEditHours');
       if (item.type === 'work' && hoursInput && hoursInput.value !== hoursInput.dataset.original) updates.hours = hoursInput.value;
+      if (item.type === 'work' && val('logbookEditBillableDays') !== String(item.billableDays === null || item.billableDays === undefined ? '' : item.billableDays)) updates.billableDays = val('logbookEditBillableDays');
       if (item.type === 'work') {
         const startNow = val('logbookEditStartTime');
         const endNow = val('logbookEditEndTime');
@@ -5189,6 +5424,11 @@
       if (item.type === 'work') {
         const times = workBlocksText(item);
         const hrs = item.hours ? item.hours + ' hrs' : '';
+        if (isDayRate(item)) {
+          const span = item.workStartDate && item.workEndDate && item.workStartDate !== item.workEndDate
+            ? friendlyDate(item.workStartDate) + '\u2013' + friendlyDate(item.workEndDate) : times;
+          return [item.client, daysText(item.billableDays), [span, hrs ? hrs + ' worked' : ''].filter(Boolean).join(' \u00b7 ')].filter(Boolean).join(' - ');
+        }
         return [item.client, [times, hrs].filter(Boolean).join(' \u00b7 '), item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
       }
       if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
@@ -5211,6 +5451,7 @@
         addDetail(rows, 'Miles', item.miles);
         addDetail(rows, 'Work Performed', item.workPerformed);
         addDetail(rows, 'Notes', item.notes);
+        addDetail(rows, 'Pay Type', item.payType);
         addDetail(rows, 'Billable Days', item.billableDays);
         addDetail(rows, 'Estimated Pay', item.estimatedPay ? '$' + item.estimatedPay : '');
       }

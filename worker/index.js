@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.2.0';
+const API_VERSION = 'api-v1.3.0';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -37,8 +37,8 @@ const DEFAULT_SETTINGS = [
 const LOGBOOK_TYPES = {
   work: {
     table: 'work_log', idCol: 'entry_id',
-    fields: { client: 'client', site: 'site', date: 'work_date', notes: 'notes', status: 'status', workPerformed: 'work_performed', startTime: 'start_time', endTime: 'end_time', hours: 'hours' },
-    numberFields: ['hours']
+    fields: { client: 'client', site: 'site', date: 'work_date', notes: 'notes', status: 'status', workPerformed: 'work_performed', startTime: 'start_time', endTime: 'end_time', hours: 'hours', billableDays: 'billable_days' },
+    numberFields: ['hours', 'billableDays']
   },
   mileage: {
     table: 'mileage', idCol: 'mileage_id',
@@ -710,6 +710,12 @@ async function updateLogbookEntry(env, user, payload) {
   if (!res.meta || !res.meta.changes) throw new ApiError('Record not found.', 404);
   if (type === 'work' && ['startTime', 'endTime', 'hours'].some((k) => Object.prototype.hasOwnProperty.call(updates, k))) {
     await syncWorkTimesAfterEdit(env, user, id, updates);
+  } else if (type === 'work' && Object.prototype.hasOwnProperty.call(updates, 'billableDays')) {
+    const row = await env.DB.prepare('SELECT pay_type, billable_days, rate, hours FROM work_log WHERE user_id = ? AND entry_id = ?').bind(user.id, id).first();
+    if (row) {
+      const pay = calculateEstimatedPay(row.pay_type, row.billable_days === null ? '' : row.billable_days, row.rate === null ? '' : row.rate, row.hours === null ? '' : row.hours);
+      await env.DB.prepare('UPDATE work_log SET estimated_pay = ? WHERE user_id = ? AND entry_id = ?').bind(dbValue(pay), user.id, id).run();
+    }
   }
   await audit(env, user.id, 'UPDATE_LOGBOOK_ENTRY', type + ':' + id);
   return { ok: true, id, type, message: 'Logbook entry updated.' };
@@ -823,17 +829,20 @@ function sortReportRows(rows) {
 }
 
 function buildReportSummary(work, receipts, mileage) {
+  // Day-rate jobs bill in days, everything else in hours; never mix the two.
   const t = work.reduce((acc, r) => {
+    const dayRate = String(r.payType || '').toLowerCase().indexOf('day') !== -1;
     acc.hours += reportNumber(r.hours);
-    acc.billableDays += reportNumber(r.billableDays);
+    if (dayRate) acc.billableDays += reportNumber(r.billableDays);
+    else acc.hourlyHours += reportNumber(r.hours);
     acc.estimatedPay += reportNumber(r.estimatedPay);
     return acc;
-  }, { hours: 0, billableDays: 0, estimatedPay: 0 });
+  }, { hours: 0, hourlyHours: 0, billableDays: 0, estimatedPay: 0 });
   const expenseTotal = receipts.reduce((sum, r) => sum + reportNumber(r.amount), 0);
   const miles = mileage.reduce((sum, r) => sum + reportNumber(r.miles), 0);
   return {
     workCount: work.length, receiptCount: receipts.length, mileageCount: mileage.length,
-    hours: round2(t.hours), billableDays: round2(t.billableDays), estimatedPay: round2(t.estimatedPay),
+    hours: round2(t.hours), hourlyHours: round2(t.hourlyHours), billableDays: round2(t.billableDays), estimatedPay: round2(t.estimatedPay),
     expenseTotal: round2(expenseTotal), businessMiles: round2(miles)
   };
 }
@@ -945,7 +954,8 @@ function mapWork(r) {
     client: v(r.client), site: v(r.site), date: v(r.work_date), startTime: v(r.start_time), endTime: v(r.end_time),
     hours: v(r.hours), status: v(r.status), workPerformed: v(r.work_performed), notes: v(r.notes),
     miles: v(r.miles), billableDays: v(r.billable_days), rate: v(r.rate), estimatedPay: v(r.estimated_pay),
-    payType: v(r.pay_type), timeBlocks: workBlocks(r)
+    payType: v(r.pay_type), timeBlocks: workBlocks(r),
+    workSpan: v(r.work_span), workStartDate: v(r.work_start_date), workEndDate: v(r.work_end_date)
   };
 }
 
