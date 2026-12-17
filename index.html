@@ -2065,7 +2065,7 @@
     }
 
     /* ---------- v1.5.0 ---------- */
-    #hitchEstimateBox { margin-top: 0; min-height: 44px; display: flex; align-items: center; }
+    #hitchEstimateBox { margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -2251,17 +2251,10 @@
             <input id="hitchBillableDays" inputmode="decimal" oninput="hitchDaysTouched = true; updateHitchEstimate()">
           </div>
         </div>
-        <div class="row">
-          <div>
-            <label>Day Rate</label>
-            <input id="hitchRate" inputmode="decimal" placeholder="Optional" oninput="updateHitchEstimate()">
-          </div>
-          <div>
-            <label>&nbsp;</label>
-            <div class="estimate-box" id="hitchEstimateBox">Estimated pay: &mdash;</div>
-          </div>
-        </div>
-        <p class="tiny">Billable days fill in from the dates. Change them if you were paid for a different number.</p>
+        <label>Day Rate</label>
+        <input id="hitchRate" inputmode="decimal" placeholder="Optional" oninput="updateHitchEstimate()">
+        <div class="estimate-box" id="hitchEstimateBox">Estimated pay: &mdash;</div>
+        <p class="tiny">Billable days fill in from the dates. Change them if you were paid differently (half days OK, like 13.5).</p>
         <label>Work Performed / Notes</label>
         <textarea id="hitchNotes" placeholder="Optional"></textarea>
         <div class="actions">
@@ -2943,7 +2936,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.5.0';
+    const UI_VERSION = 'v1.5.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -6454,7 +6447,7 @@
     }
 
     function escapeHtml(value) {
-      return String(value || '')
+      return String(value === null || value === undefined ? '' : value)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
