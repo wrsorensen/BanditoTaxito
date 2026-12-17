@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.1.0';
+const API_VERSION = 'api-v1.2.0';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -37,8 +37,8 @@ const DEFAULT_SETTINGS = [
 const LOGBOOK_TYPES = {
   work: {
     table: 'work_log', idCol: 'entry_id',
-    fields: { client: 'client', site: 'site', date: 'work_date', notes: 'notes', status: 'status', workPerformed: 'work_performed' },
-    numberFields: []
+    fields: { client: 'client', site: 'site', date: 'work_date', notes: 'notes', status: 'status', workPerformed: 'work_performed', startTime: 'start_time', endTime: 'end_time', hours: 'hours' },
+    numberFields: ['hours']
   },
   mileage: {
     table: 'mileage', idCol: 'mileage_id',
@@ -399,8 +399,71 @@ async function insertRecord(env, table, row) {
   return { duplicate: !(res.meta && res.meta.changes > 0) };
 }
 
+// Work time blocks: a reopened work log keeps every start/end pair in one record.
+function workBlocks(row) {
+  const parsed = parseJsonSafe(row && row.time_blocks, null);
+  if (Array.isArray(parsed) && parsed.length) return parsed.filter((b) => b && b.start);
+  return row && row.start_time ? [{ start: row.start_time, end: row.end_time || '' }] : [];
+}
+
+function blocksHours(blocks) {
+  let total = 0;
+  let any = false;
+  blocks.forEach((b) => {
+    const h = calculateHours(b.start, b.end);
+    if (h !== '') { total += Number(h); any = true; }
+  });
+  return any ? Math.round(total * 100) / 100 : '';
+}
+
+// Adds a new time block to an existing work log (call-back after closing it).
+async function reopenWorkLog(env, user, payload, row) {
+  const blocks = workBlocks(row);
+  const start = clean(payload.startTime);
+  const end = clean(payload.endTime);
+  const already = blocks.some((b) => b.start === start && b.end === end);
+  if (!already) blocks.push({ start: start, end: end });
+  blocks.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const hours = blocksHours(blocks);
+  const performed = clean(payload.workPerformed);
+  const workPerformed = performed && performed !== clean(row.work_performed)
+    ? [clean(row.work_performed), performed].filter(Boolean).join(' | ')
+    : clean(row.work_performed);
+  const payType = clean(row.pay_type || payload.payType || 'Day rate');
+  const estimatedPay = calculateEstimatedPay(payType, row.billable_days === null ? '' : row.billable_days, row.rate === null ? '' : row.rate, hours);
+  await env.DB.prepare('UPDATE work_log SET start_time = ?, end_time = ?, hours = ?, time_blocks = ?, status = ?, work_performed = ?, estimated_pay = ?, updated_at = ?, updated_source = ? WHERE user_id = ? AND entry_id = ?')
+    .bind(dbValue(blocks[0].start), dbValue(blocks[blocks.length - 1].end), dbValue(hours), JSON.stringify(blocks), dbValue(clean(payload.status || 'Complete')),
+      dbValue(workPerformed), dbValue(estimatedPay), nowStamp(env), 'Reopened', user.id, row.entry_id).run();
+  await audit(env, user.id, already ? 'REOPEN_WORK_LOG_DUPLICATE' : 'REOPEN_WORK_LOG', row.entry_id);
+  return { ok: true, id: row.entry_id, reopened: true, duplicate: already, message: 'Time added to the same work log.' };
+}
+
+// After a Logbook edit of a work log's times, keep blocks, hours and pay in step.
+async function syncWorkTimesAfterEdit(env, user, id, updates) {
+  const row = await env.DB.prepare('SELECT * FROM work_log WHERE user_id = ? AND entry_id = ?').bind(user.id, id).first();
+  if (!row) return;
+  let blocks = workBlocks(row);
+  const parsed = parseJsonSafe(row.time_blocks, null);
+  if (!Array.isArray(parsed) || parsed.length <= 1 || !blocks.length) {
+    blocks = row.start_time ? [{ start: row.start_time, end: row.end_time || '' }] : [];
+  } else {
+    blocks[0].start = row.start_time || blocks[0].start;
+    blocks[blocks.length - 1].end = row.end_time || blocks[blocks.length - 1].end;
+  }
+  const hoursGiven = Object.prototype.hasOwnProperty.call(updates, 'hours') && clean(updates.hours) !== '';
+  const hours = hoursGiven ? toNumber(updates.hours) : blocksHours(blocks);
+  const estimatedPay = calculateEstimatedPay(row.pay_type, row.billable_days === null ? '' : row.billable_days, row.rate === null ? '' : row.rate, hours);
+  await env.DB.prepare('UPDATE work_log SET time_blocks = ?, hours = ?, estimated_pay = ? WHERE user_id = ? AND entry_id = ?')
+    .bind(blocks.length ? JSON.stringify(blocks) : null, dbValue(hours), dbValue(estimatedPay), user.id, id).run();
+}
+
 async function saveWorkLog(env, user, payload) {
   payload = payload || {};
+  const reopenId = validRecordId(payload.reopenEntryId);
+  if (reopenId) {
+    const row = await env.DB.prepare('SELECT * FROM work_log WHERE user_id = ? AND entry_id = ?' + NOT_DELETED).bind(user.id, reopenId).first();
+    if (row) return reopenWorkLog(env, user, payload, row);
+  }
   const entryId = validRecordId(payload.entryId) || makeId('WORK');
   const startOdo = toNumber(payload.startOdometer);
   const endOdo = toNumber(payload.endOdometer);
@@ -424,7 +487,8 @@ async function saveWorkLog(env, user, payload) {
     work_span: clean(payload.workSpan || 'Single-day'),
     work_start_date: clean(payload.workStartDate || payload.workDate),
     work_end_date: clean(payload.workEndDate || payload.workDate),
-    billable_days: billableDays, rate: rate, estimated_pay: estimatedPay
+    billable_days: billableDays, rate: rate, estimated_pay: estimatedPay,
+    time_blocks: payload.startTime ? JSON.stringify([{ start: clean(payload.startTime), end: clean(payload.endTime) }]) : ''
   });
   await audit(env, user.id, result.duplicate ? 'SAVE_WORK_LOG_DUPLICATE' : 'SAVE_WORK_LOG', entryId);
   return { ok: true, id: entryId, duplicate: result.duplicate, message: 'Work log saved.' };
@@ -644,6 +708,9 @@ async function updateLogbookEntry(env, user, payload) {
   const sql = 'UPDATE ' + config.table + ' SET ' + sets.join(', ') + ' WHERE user_id = ? AND ' + config.idCol + ' = ?';
   const res = await env.DB.prepare(sql).bind(...values, user.id, id).run();
   if (!res.meta || !res.meta.changes) throw new ApiError('Record not found.', 404);
+  if (type === 'work' && ['startTime', 'endTime', 'hours'].some((k) => Object.prototype.hasOwnProperty.call(updates, k))) {
+    await syncWorkTimesAfterEdit(env, user, id, updates);
+  }
   await audit(env, user.id, 'UPDATE_LOGBOOK_ENTRY', type + ':' + id);
   return { ok: true, id, type, message: 'Logbook entry updated.' };
 }
@@ -877,7 +944,8 @@ function mapWork(r) {
     type: 'work', id: v(r.entry_id), timestamp: v(r.timestamp), title: v(r.site || r.client || 'Work Log'),
     client: v(r.client), site: v(r.site), date: v(r.work_date), startTime: v(r.start_time), endTime: v(r.end_time),
     hours: v(r.hours), status: v(r.status), workPerformed: v(r.work_performed), notes: v(r.notes),
-    miles: v(r.miles), billableDays: v(r.billable_days), rate: v(r.rate), estimatedPay: v(r.estimated_pay)
+    miles: v(r.miles), billableDays: v(r.billable_days), rate: v(r.rate), estimatedPay: v(r.estimated_pay),
+    payType: v(r.pay_type), timeBlocks: workBlocks(r)
   };
 }
 

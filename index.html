@@ -2816,6 +2816,7 @@
         <h2 class="logbook-control-title" id="logbookControlTitle">Record controls</h2>
         <p class="logbook-control-meta" id="logbookControlMeta"></p>
         <div class="logbook-action-list">
+          <button class="logbook-action-button hidden" id="logbookReopenButton" type="button" onclick="reopenWorkFromLogbook()">Reopen (add more time)</button>
           <button class="logbook-action-button" type="button" onclick="openLogbookEdit()">Edit</button>
           <button class="logbook-action-button danger" type="button" onclick="openLogbookDelete()">Delete</button>
           <button class="logbook-action-button" type="button" onclick="closeLogbookControls()">Cancel</button>
@@ -2837,6 +2838,10 @@
             <div class="logbook-edit-field" data-logbook-edit-field="site"><label for="logbookEditSite">Site / Project</label><input id="logbookEditSite"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="date"><label for="logbookEditDate">Date</label><input id="logbookEditDate" type="date"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="status"><label for="logbookEditStatus">Status</label><input id="logbookEditStatus"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="startTime"><label for="logbookEditStartTime">Start</label><input id="logbookEditStartTime" type="datetime-local"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="endTime"><label for="logbookEditEndTime">End</label><input id="logbookEditEndTime" type="datetime-local"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="hours"><label for="logbookEditHours">Hours <span class="tiny">(auto from times)</span></label><input id="logbookEditHours" inputmode="decimal"></div>
+            <p class="tiny logbook-edit-field full hidden" data-logbook-edit-field="blocksNote" id="logbookEditBlocksNote"></p>
             <div class="logbook-edit-field full" data-logbook-edit-field="workPerformed"><label for="logbookEditWorkPerformed">Work Performed</label><textarea id="logbookEditWorkPerformed"></textarea></div>
             <div class="logbook-edit-field" data-logbook-edit-field="vendor"><label for="logbookEditVendor">Vendor</label><input id="logbookEditVendor"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="amount"><label for="logbookEditAmount">Amount</label><input id="logbookEditAmount" inputmode="decimal"></div>
@@ -2881,7 +2886,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.3.2';
+    const UI_VERSION = 'v1.4.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3841,7 +3846,8 @@
         workStartDate: val('workStartDate') || active.workDate,
         workEndDate: val('workEndDate') || active.workDate,
         billableDays: val('billableDays') || calculateBillableDaysClient(val('workStartDate'), val('workEndDate')),
-        rate: val('endRate') || active.rate || defaultRate()
+        rate: val('endRate') || active.rate || defaultRate(),
+        reopenEntryId: active.reopenEntryId || ''
       };
 
       if (!payload.client) payload.client = defaultClient();
@@ -4955,11 +4961,69 @@
       const meta = document.getElementById('logbookControlMeta');
       if (title) title.textContent = item.title || item.vendor || item.site || 'Record controls';
       if (meta) meta.textContent = [labelForLogbookType(item.type), shortDate(item.date || item.timestamp), item.id].filter(Boolean).join(' - ');
+      const reopenButton = document.getElementById('logbookReopenButton');
+      if (reopenButton) reopenButton.classList.toggle('hidden', item.type !== 'work');
       showLogbookControlPanel('actions');
       const overlay = document.getElementById('logbookControls');
       if (overlay) overlay.classList.remove('hidden');
       document.body.classList.add('modal-open');
       pushAppLayer('logbook-controls');
+    }
+
+    // Reopen a closed work log: starts the clock again on the SAME record.
+    // End Work then adds a new time block to it instead of a second entry.
+    function reopenWorkFromLogbook() {
+      const item = selectedLogbookEntry;
+      if (!item || item.type !== 'work') return;
+      if (getActiveSession()) {
+        toast('End the work session that is open first.');
+        return;
+      }
+      appConfirm({
+        title: 'Reopen this work log?',
+        text: 'The clock starts now. When you end work, the new time is added to this same entry.',
+        ok: 'Reopen'
+      }).then(function(yes) {
+        if (!yes) return;
+        const session = {
+          client: item.client || defaultClient(),
+          site: item.site || '',
+          workDate: shortDate(item.date) || today(),
+          startTime: toDateTimeLocal(new Date()),
+          startOdometer: '',
+          notes: '',
+          payType: item.payType || defaultPayType(),
+          rate: item.rate || defaultRate(),
+          status: 'Started',
+          readyForReport: 'No',
+          reopenEntryId: item.id,
+          _serverSynced: false
+        };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        pushWorkSessionToServer();
+        closeLogbookControls();
+        renderActiveSession();
+        renderWeeklyReview(appState.weeklyReview || {});
+        toast('Reopened. End Work when you are done.');
+        showView('homeView');
+      });
+    }
+
+    // "9:00 AM–12:00 PM, 3:00–5:00 PM · 5 hrs" for a work log's time blocks.
+    function workBlocksText(item) {
+      const blocks = Array.isArray(item.timeBlocks) && item.timeBlocks.length
+        ? item.timeBlocks
+        : (item.startTime ? [{ start: item.startTime, end: item.endTime }] : []);
+      const t = function(value) {
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      };
+      const day = shortDate(item.date);
+      return blocks.map(function(b) {
+        const blockDay = String(b.start || '').slice(0, 10);
+        const prefix = day && blockDay && blockDay !== day ? friendlyDate(blockDay) + ' ' : '';
+        return prefix + t(b.start) + '\u2013' + (b.end ? t(b.end) : 'open');
+      }).join(', ');
     }
 
     function labelForLogbookType(type) {
@@ -4992,7 +5056,7 @@
       const item = selectedLogbookEntry;
       if (!item) return;
       const fieldsByType = {
-        work: ['client', 'site', 'date', 'status', 'workPerformed', 'notes'],
+        work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'from', 'to', 'purpose', 'notes'],
         receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status']
@@ -5007,6 +5071,13 @@
       setInputValue('logbookEditDate', shortDate(item.date));
       setInputValue('logbookEditStatus', item.status);
       setInputValue('logbookEditWorkPerformed', item.workPerformed);
+      setInputValue('logbookEditStartTime', String(item.startTime || '').slice(0, 16));
+      setInputValue('logbookEditEndTime', String(item.endTime || '').slice(0, 16));
+      setInputValue('logbookEditHours', item.hours);
+      const hoursInput = document.getElementById('logbookEditHours');
+      if (hoursInput) hoursInput.dataset.original = hoursInput.value;
+      const blocksNote = document.getElementById('logbookEditBlocksNote');
+      if (blocksNote) blocksNote.textContent = 'This entry has ' + ((item.timeBlocks || []).length) + ' time blocks (' + workBlocksText(item) + '). Start changes the first block, End changes the last.';
       setInputValue('logbookEditVendor', item.vendor);
       setInputValue('logbookEditAmount', item.amount);
       setSelectValueWithFallback('logbookEditCategory', item.category);
@@ -5058,6 +5129,15 @@
       };
       const updates = updatesByType[item.type];
       if (!updates) return;
+      // Hours are only sent when typed in; otherwise the server works them out from the times.
+      const hoursInput = document.getElementById('logbookEditHours');
+      if (item.type === 'work' && hoursInput && hoursInput.value !== hoursInput.dataset.original) updates.hours = hoursInput.value;
+      if (item.type === 'work') {
+        const startNow = val('logbookEditStartTime');
+        const endNow = val('logbookEditEndTime');
+        if (startNow !== String(item.startTime || '').slice(0, 16)) updates.startTime = startNow;
+        if (endNow !== String(item.endTime || '').slice(0, 16)) updates.endTime = endNow;
+      }
       setLogbookControlBusy(true);
       apiGet('updateLogbookEntry', {
         payload: JSON.stringify({ type: item.type, id: item.id, updates: updates, source: UI_VERSION + ' Logbook' })
@@ -5106,7 +5186,11 @@
     }
 
     function logbookMeta(item) {
-      if (item.type === 'work') return [item.client, item.status, item.hours ? item.hours + ' hrs' : '', item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
+      if (item.type === 'work') {
+        const times = workBlocksText(item);
+        const hrs = item.hours ? item.hours + ' hrs' : '';
+        return [item.client, [times, hrs].filter(Boolean).join(' \u00b7 '), item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
+      }
       if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
       if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.reimbursable ? 'Reimbursable: ' + item.reimbursable : ''].filter(Boolean).join(' - ');
       if (item.type === 'note') return [item.client, item.site, item.status].filter(Boolean).join(' - ');
@@ -5122,8 +5206,7 @@
       addDetail(rows, 'Site', item.site);
 
       if (item.type === 'work') {
-        addDetail(rows, 'Start', item.startTime);
-        addDetail(rows, 'End', item.endTime);
+        addDetail(rows, 'Times', workBlocksText(item));
         addDetail(rows, 'Hours', item.hours);
         addDetail(rows, 'Miles', item.miles);
         addDetail(rows, 'Work Performed', item.workPerformed);
@@ -5272,7 +5355,7 @@
       }
 
       card.classList.remove('hidden');
-      text.textContent = active.client + ' \u2014 ' + active.site + ' \u2014 Started: ' + prettyDateTime(active.startTime);
+      text.textContent = (active.reopenEntryId ? 'Reopened \u2014 ' : '') + active.client + ' \u2014 ' + active.site + ' \u2014 Started: ' + friendlyDateTime(active.startTime);
     }
 
     function fillEndFromActiveSession() {
