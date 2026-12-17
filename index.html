@@ -2134,8 +2134,6 @@
     #homeView .tool-copy { justify-items: center; text-align: center; }
     #homeView .tool-label { font-size: 16px; }
     #homeView .tool-helper { font-size: 12px; }
-    #homeView .work-btn, #homeView .work-btn.end { border: 0; background: linear-gradient(180deg, #b23a2a, #8a281c); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3); min-height: 64px; }
-    #homeView .work-btn .work-icon, #homeView .work-btn .work-label, #homeView .work-btn .work-helper { color: #fff8eb; }
     #homeView .review-toggle { border-top: 1px solid rgba(248, 223, 170, 0.35); border-radius: 0; }
     #homeView .cal-link-btn { background: transparent; color: #f8dfaa; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
 
@@ -2156,6 +2154,38 @@
     .logbook-row-action { border: 0; background: transparent; }
     .logbook-row-action:active { background: rgba(197, 154, 69, 0.2); }
     .logbook-summary-chip { border: 0; background: transparent; }
+    /* ---------- v1.7.1 calmer Home: smaller tiles, Start Work as a plain tile ---------- */
+    #homeView .quick-grid { gap: 2px 10px; }
+    #homeView .tool-btn, #homeView .tool-btn.primary-tool { min-height: 96px; gap: 4px; padding: 8px 6px; }
+    #homeView .tool-icon { width: 38px; height: 38px; flex-basis: 38px; }
+    #homeView .tool-label { font-size: 15px; }
+    #homeView .tool-helper { font-size: 11px; }
+    #homeView .tool-btn.span-full, #homeView .tool-btn.primary-tool.span-full { flex-direction: row; min-height: 60px; gap: 12px; justify-content: center; }
+    #homeView .tool-btn.span-full .tool-copy { justify-items: start; text-align: left; }
+    #homeView .tool-btn.span-full .tool-icon { width: 32px; height: 32px; flex-basis: 32px; }
+    #workSessionModule { margin-bottom: 4px; }
+    #workSessionModule .work-card-head { display: none; }
+    #workSessionModule.dashboard-module.card { padding-top: 0; padding-bottom: 0; }
+    #homeView .work-btn, #homeView .work-btn.end {
+      display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 12px;
+      min-height: 60px; padding: 8px 6px; border: 0; border-radius: 16px; background: transparent; box-shadow: none; color: #fff8eb;
+    }
+    #homeView .work-btn:active { background: rgba(248, 223, 170, 0.16); }
+    #homeView .work-btn .work-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #f8dfaa; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)); }
+    #homeView .work-btn .work-label { font-size: 16px; font-weight: 900; color: #fff8eb; }
+    #homeView .work-btn .work-helper { font-size: 11px; color: #f6ead2; }
+    #homeView .work-btn.end { background: rgba(181, 58, 45, 0.34); }
+    #homeView .work-btn.end .work-icon { color: #ffd9cf; }
+    body:not(.inner-view)::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: 60%; background: linear-gradient(180deg, rgba(17, 16, 13, 0), rgba(17, 16, 13, 0.5)); pointer-events: none; z-index: -1; }
+    #homeView .slim-banner { border: 0; background: rgba(248, 223, 170, 0.18); color: #fff8eb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+    #homeView .slim-banner-btn { min-height: 44px; border: 0; background: rgba(181, 58, 45, 0.5); color: #fff8eb; }
+    #homeView .slim-banner-clear { min-width: 44px; min-height: 44px; color: #f6ead2; }
+
+    #logbookView .logbook-summary-main { align-items: center; }
+    #logbookView .module-action-btn { border: 0; background: transparent; box-shadow: none; color: var(--primary); padding-left: 0; font-size: 13px; }
+    #logbookView .module-action-btn .inline-svg { color: var(--primary); }
+    label { font-size: 12px; }
+    .report-option { border: 0; border-bottom: 1px solid rgba(212, 179, 125, 0.55); border-radius: 0; background: transparent; }
   </style>
 </head>
 <body>
@@ -3069,7 +3099,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.7.0';
+    const UI_VERSION = 'v1.7.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4391,6 +4421,8 @@
       const active = !!getActiveSession();
       label.textContent = active ? 'End Work' : 'Start Work';
       helper.textContent = active ? 'Close the trail.' : 'Ride out.';
+      const btn = document.getElementById('workToggleButton');
+      if (btn) btn.classList.toggle('end', active);
     }
 
     function startWork() {
