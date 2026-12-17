@@ -2011,6 +2011,48 @@
       body.inner-view .brand-stage { height: 110px; }
       body.inner-view .brand-logo { width: 260px; left: 50%; }
     }
+
+    /* ---------- v1.3.1 ---------- */
+    .app-confirm-overlay {
+      position: fixed; inset: 0; z-index: 60;
+      display: grid; align-items: center; justify-items: center; padding: 18px;
+      background: rgba(17, 16, 13, 0.72);
+    }
+    .app-confirm-sheet {
+      width: min(100%, 380px); padding: 18px 18px 14px;
+      border: 1px solid rgba(212, 179, 125, 0.8); border-radius: 18px;
+      background: linear-gradient(180deg, #fff8ea, #f1e4cc); color: var(--ink);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    .app-confirm-title { margin: 0 0 6px; font-size: 18px; color: var(--primary-dark); }
+    .app-confirm-text { margin: 0 0 14px; color: var(--muted); font-size: 14px; font-weight: 700; line-height: 1.35; }
+    .app-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .app-confirm-actions .btn.secondary { border: 1px solid rgba(156, 47, 34, 0.38); }
+    .app-confirm-actions .btn.danger { background: var(--red); }
+
+    .report-select-all {
+      display: inline-flex; align-items: center; gap: 8px;
+      min-height: 40px; margin: 2px 0 0; padding: 0 2px;
+      font-size: 12px; font-weight: 800; color: var(--muted); text-transform: none; letter-spacing: 0; cursor: pointer;
+    }
+    .report-select-all input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+
+    .settings-admin-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .view-as-btn {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px;
+      border: 1px solid rgba(243, 217, 164, 0.55); border-radius: 999px;
+      background: transparent; color: #f3d9a4; font-size: 11px; font-weight: 800; text-transform: none; letter-spacing: 0; cursor: pointer;
+    }
+    .view-as-btn .inline-svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; }
+    .view-as-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 0 0 10px; padding: 8px 10px; border-radius: 12px;
+      background: #3a2a1d; color: #f3d9a4; font-size: 12px; font-weight: 800;
+    }
+    .view-as-banner button {
+      min-height: 36px; padding: 6px 12px; border: 0; border-radius: 999px;
+      background: #f3d9a4; color: #3a2a1d; font-size: 12px; font-weight: 900; cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -2504,6 +2546,7 @@
       </div>
       <div id="reportCpaOptions">
         <label>Include Buckets</label>
+        <label class="report-select-all"><input type="checkbox" id="reportSelectAll"> Select all</label>
         <div class="report-options">
         <label class="report-option"><span>Summary</span><input type="checkbox" data-report-bucket="summary" checked></label>
         <label class="report-option"><span>Work / Income</span><input type="checkbox" data-report-bucket="work"></label>
@@ -2579,6 +2622,7 @@
           <div class="settings-head-main"><h2 id="settingsTitle">Settings</h2></div>
           <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
         </div>
+        <div class="view-as-banner hidden" id="viewAsUserBanner"><span>Viewing as a regular user</span><button type="button" onclick="setViewAsUser(false)">Back to admin</button></div>
         <p class="settings-note">Choose what appears on this device, or send feedback.</p>
         <div class="settings-menu">
           <div class="settings-menu-section">
@@ -2595,7 +2639,9 @@
             </button>
           </div>
           <div class="settings-menu-section settings-admin-section hidden" id="settingsAdminSection">
-            <div class="settings-menu-heading">Admin <span class="settings-admin-note">only you see this</span></div>
+            <div class="settings-menu-heading settings-admin-heading"><span>Admin <span class="settings-admin-note">only you see this</span></span>
+              <button class="view-as-btn" type="button" onclick="setViewAsUser(true)" aria-label="View as a regular user" title="View as a regular user"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>View as user</span></button>
+            </div>
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('admin')">
               <span class="settings-menu-icon"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M19 8v6"></path><path d="M16 11h6"></path></svg></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Users</span><span class="settings-menu-meta" id="settingsAdminMeta">Who can sign in to Bandito</span></span>
@@ -2743,6 +2789,17 @@
     </div>
   </div>
 
+  <div id="appConfirm" class="app-confirm-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmText">
+    <div class="app-confirm-sheet">
+      <h2 class="app-confirm-title" id="appConfirmTitle">Are you sure?</h2>
+      <p class="app-confirm-text" id="appConfirmText"></p>
+      <div class="app-confirm-actions">
+        <button class="btn secondary" type="button" id="appConfirmCancel">Cancel</button>
+        <button class="btn" type="button" id="appConfirmOk">OK</button>
+      </div>
+    </div>
+  </div>
+
   <div id="logbookControls" class="logbook-control-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="logbookControlTitle" onclick="closeLogbookControlsFromBackdrop(event)">
     <div class="logbook-control-sheet">
       <section data-logbook-control-panel="actions">
@@ -2814,7 +2871,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.3.0';
+    const UI_VERSION = 'v1.3.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -2857,6 +2914,7 @@
     window.addEventListener('offline', updateOnlineStatus);
     document.addEventListener('keydown', function(event) {
       if (event.key === 'Escape') {
+        if (appConfirmResolve) { appConfirmAnswer(false); return; }
         closeSettings();
         closeLogbookControls();
       }
@@ -2883,7 +2941,7 @@
           const signedInEl = document.getElementById('settingsSignedInAs');
           if (signedInEl && appState.email) signedInEl.textContent = 'Signed in as ' + appState.email + ' ·';
           const adminSection = document.getElementById('settingsAdminSection');
-          if (adminSection) adminSection.classList.toggle('hidden', appState.isAdmin !== true);
+          if (adminSection) applyAdminVisibility();
           updateOnlineStatus();
           updateSettingsSummaries();
           renderClients(appState.clients || []);
@@ -3130,12 +3188,15 @@
       if (!overlay) return;
       overlay.classList.remove('hidden');
       document.body.classList.add('modal-open');
+      pushAppLayer('settings');
     }
 
-    function closeSettings() {
+    function closeSettings(fromBack) {
       const overlay = document.getElementById('appSettings');
+      const wasOpen = overlay && !overlay.classList.contains('hidden');
       if (overlay) overlay.classList.add('hidden');
       document.body.classList.remove('modal-open');
+      if (wasOpen && fromBack !== true) dropAppLayer();
     }
 
     function closeSettingsFromBackdrop(event) {
@@ -3231,7 +3292,15 @@
     function setAdminUserActive(id, active) {
       const u = adminUsers.find(function(x) { return x.id === id; });
       if (!u) return;
-      if (!active && !window.confirm('Remove ' + (u.name || u.email) + '? They will not be able to sign in. Their records are kept.')) return;
+      if (!active) {
+        appConfirm({ title: 'Remove ' + (u.name || u.email) + '?', text: 'They will not be able to sign in. Their records are kept.', ok: 'Remove', danger: true })
+          .then(function(yes) { if (yes) sendAdminUserActive(id, active); });
+        return;
+      }
+      sendAdminUserActive(id, active);
+    }
+
+    function sendAdminUserActive(id, active) {
       postToGas('adminSetUserActive', { id: id, active: active }).then(function(res) {
         toast(res.message || 'Saved.');
         return loadAdminUsers();
@@ -3538,6 +3607,10 @@
       }
       if (id === 'reportView') setDefaultReportDates();
       document.body.classList.toggle('inner-view', id !== 'homeView');
+      if (!options.fromBack) {
+        if (id !== 'homeView' && currentViewId === 'homeView') pushAppLayer(id);
+        else if (id === 'homeView' && currentViewId !== 'homeView') dropAppLayer();
+      }
       currentViewId = id;
       refreshFileDropLabels();
       viewSnapshot = FORM_VIEWS.indexOf(id) >= 0 ? snapshotView(id) : null;
@@ -3563,15 +3636,123 @@
       return viewSnapshot !== null && snapshotView(currentViewId) !== viewSnapshot;
     }
 
+    const LEAVE_CONFIRM = { title: 'Leave this screen?', text: 'Your unsaved changes will be lost.', ok: 'Leave', cancel: 'Keep editing', danger: true };
+
+    // Goes Home from a screen, asking first if the form has unsaved changes.
+    function leaveCurrentView() {
+      if (!viewHasChanges()) { showView('homeView'); return; }
+      appConfirm(LEAVE_CONFIRM).then(function(yes) { if (yes) showView('homeView'); });
+    }
+
     document.addEventListener('click', function(event) {
       if (currentViewId === 'homeView') return;
       if (document.body.classList.contains('modal-open')) return;
       const target = event.target;
       if (!target || !target.closest) return;
-      if (target.closest('section.card, main, button, a, input, select, textarea, label, [role="dialog"], .toast, .status-row')) return;
-      if (viewHasChanges() && !window.confirm('Leave this screen? Your unsaved changes will be lost.')) return;
-      showView('homeView');
+      if (target.closest('section.card, main, button, a, input, select, textarea, label, [role="dialog"], [role="alertdialog"], .toast, .status-row')) return;
+      leaveCurrentView();
     });
+
+    /* ---------- Phone back button: step back inside the app ---------- */
+    // Each open screen or sheet adds one history entry, so Back closes it
+    // instead of leaving the app.
+    let ignoreNextPop = 0;
+    function pushAppLayer(name) {
+      try { history.pushState({ btLayer: name }, ''); } catch (e) {}
+    }
+    function dropAppLayer() {
+      if (history.state && history.state.btLayer) {
+        ignoreNextPop += 1;
+        history.back();
+      }
+    }
+    window.addEventListener('popstate', function() {
+      if (ignoreNextPop > 0) { ignoreNextPop -= 1; return; }
+      const confirmBox = document.getElementById('appConfirm');
+      if (confirmBox && !confirmBox.classList.contains('hidden')) { pushAppLayer('confirm-guard'); appConfirmAnswer(false); return; }
+      const logbookControls = document.getElementById('logbookControls');
+      if (logbookControls && !logbookControls.classList.contains('hidden')) { closeLogbookControls(true); return; }
+      const settings = document.getElementById('appSettings');
+      if (settings && !settings.classList.contains('hidden')) { closeSettings(true); return; }
+      if (currentViewId !== 'homeView') {
+        if (!viewHasChanges()) { showView('homeView', { fromBack: true }); return; }
+        pushAppLayer(currentViewId);
+        appConfirm(LEAVE_CONFIRM).then(function(yes) {
+          if (yes) { dropAppLayer(); showView('homeView', { fromBack: true }); }
+        });
+      }
+    });
+
+    /* ---------- In-app confirm dialog ---------- */
+    let appConfirmResolve = null;
+    function appConfirm(opts) {
+      opts = opts || {};
+      const box = document.getElementById('appConfirm');
+      document.getElementById('appConfirmTitle').textContent = opts.title || 'Are you sure?';
+      document.getElementById('appConfirmText').textContent = opts.text || '';
+      const ok = document.getElementById('appConfirmOk');
+      ok.textContent = opts.ok || 'OK';
+      ok.classList.toggle('danger', !!opts.danger);
+      document.getElementById('appConfirmCancel').textContent = opts.cancel || 'Cancel';
+      box.classList.remove('hidden');
+      ok.focus();
+      return new Promise(function(resolve) { appConfirmResolve = resolve; });
+    }
+    function appConfirmAnswer(yes) {
+      const box = document.getElementById('appConfirm');
+      if (box) box.classList.add('hidden');
+      const resolve = appConfirmResolve;
+      appConfirmResolve = null;
+      if (resolve) resolve(yes);
+    }
+    document.addEventListener('DOMContentLoaded', function() {
+      const box = document.getElementById('appConfirm');
+      if (!box) return;
+      document.getElementById('appConfirmOk').addEventListener('click', function() { appConfirmAnswer(true); });
+      document.getElementById('appConfirmCancel').addEventListener('click', function() { appConfirmAnswer(false); });
+      box.addEventListener('click', function(event) { if (event.target === box) appConfirmAnswer(false); });
+    });
+
+    /* ---------- Reports: select all buckets ---------- */
+    function updateReportSelectAll() {
+      const all = document.getElementById('reportSelectAll');
+      if (!all) return;
+      const boxes = Array.from(document.querySelectorAll('[data-report-bucket]'));
+      const on = boxes.filter(function(box) { return box.checked; }).length;
+      all.checked = on === boxes.length;
+      all.indeterminate = on > 0 && on < boxes.length;
+    }
+    document.addEventListener('change', function(event) {
+      const t = event.target;
+      if (!t) return;
+      if (t.id === 'reportSelectAll') {
+        document.querySelectorAll('[data-report-bucket]').forEach(function(box) { box.checked = t.checked; });
+        updateReportSelectAll();
+      } else if (t.hasAttribute && t.hasAttribute('data-report-bucket')) {
+        updateReportSelectAll();
+      }
+    });
+    document.addEventListener('DOMContentLoaded', updateReportSelectAll);
+
+    /* ---------- Admin: preview the app as a regular user ---------- */
+    const VIEW_AS_USER_KEY = 'bt_view_as_user';
+    function isViewingAsUser() {
+      try { return sessionStorage.getItem(VIEW_AS_USER_KEY) === '1'; } catch (e) { return false; }
+    }
+    function setViewAsUser(on) {
+      try { on ? sessionStorage.setItem(VIEW_AS_USER_KEY, '1') : sessionStorage.removeItem(VIEW_AS_USER_KEY); } catch (e) {}
+      applyAdminVisibility();
+      toast(on ? 'Showing the regular user view.' : 'Back to the admin view.');
+    }
+    function applyAdminVisibility() {
+      const isAdmin = appState && appState.isAdmin === true;
+      const preview = isAdmin && isViewingAsUser();
+      const adminSection = document.getElementById('settingsAdminSection');
+      if (adminSection) adminSection.classList.toggle('hidden', !isAdmin || preview);
+      const banner = document.getElementById('viewAsUserBanner');
+      if (banner) banner.classList.toggle('hidden', !preview);
+      document.body.classList.toggle('viewing-as-user', preview);
+    }
 
     /* ---------- Styled upload controls ---------- */
     function refreshFileDropLabels() {
@@ -4764,15 +4945,18 @@
       const overlay = document.getElementById('logbookControls');
       if (overlay) overlay.classList.remove('hidden');
       document.body.classList.add('modal-open');
+      pushAppLayer('logbook-controls');
     }
 
     function labelForLogbookType(type) {
       return { work: 'Work Log', mileage: 'Mileage', receipt: 'Receipt', note: 'Note / Photo' }[type] || 'Record';
     }
 
-    function closeLogbookControls() {
+    function closeLogbookControls(fromBack) {
       cancelLogbookPress();
       const overlay = document.getElementById('logbookControls');
+      const wasOpen = overlay && !overlay.classList.contains('hidden');
+      if (wasOpen && fromBack !== true) dropAppLayer();
       if (overlay) overlay.classList.add('hidden');
       selectedLogbookEntry = null;
       document.body.classList.remove('modal-open');
@@ -5095,7 +5279,11 @@
     }
 
     function clearActiveSession() {
-      if (!confirm('Clear this work session without saving it? This cannot be undone.')) return;
+      appConfirm({ title: 'Clear this work session?', text: 'It will not be saved. This cannot be undone.', ok: 'Clear', danger: true })
+        .then(function(yes) { if (yes) clearActiveSessionNow(); });
+    }
+
+    function clearActiveSessionNow() {
       localStorage.removeItem(SESSION_KEY);
       dropWorkSessionOnServer();
       renderActiveSession();
@@ -5154,7 +5342,11 @@
     }
 
     function clearActiveMileageSession() {
-      if (!confirm('Clear this trip from the dashboard? The saved open trip stays in your Logbook.')) return;
+      appConfirm({ title: 'Clear this trip from Home?', text: 'The saved open trip stays in your Logbook.', ok: 'Clear' })
+        .then(function(yes) { if (yes) clearActiveMileageSessionNow(); });
+    }
+
+    function clearActiveMileageSessionNow() {
       localStorage.removeItem(MILEAGE_SESSION_KEY);
       renderActiveMileageSession();
       toast('Mileage session cleared.');
