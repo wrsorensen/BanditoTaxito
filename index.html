@@ -37,29 +37,28 @@
     .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .cal-title { margin: 0; font-size: 18px; font-weight: 900; color: var(--ink); }
     .cal-link-btn { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: #efe2ca; color: var(--ink); font-size: 13px; font-weight: 900; cursor: pointer; }
-    .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-    .cal-day { position: relative; min-height: 64px; padding: 6px 2px 8px; border: 1px solid rgba(197, 154, 69, 0.42); border-radius: 12px; background: rgba(255, 252, 245, 0.7); color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; font: inherit; overflow: hidden; }
-    .cal-grid .cal-day { min-height: 56px; padding-top: 5px; }
-    .cal-day.out { opacity: 0.42; }
-    .cal-day.today { border: 2px solid var(--primary); }
-    .cal-day.picked { background: #f1dfbd; }
-    .cal-wd { font-size: 10px; font-weight: 900; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
-    .cal-num { font-size: 16px; font-weight: 900; line-height: 1.1; }
-    .cal-dots { display: flex; gap: 3px; min-height: 8px; margin-top: auto; }
+    .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 0; row-gap: 4px; }
+    .cal-day { position: relative; min-height: 58px; padding: 5px 2px 7px; border: 0; border-radius: 0; background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; font: inherit; }
+    .cal-grid .cal-day { min-height: 52px; }
+    .cal-day.out { opacity: 0.35; }
+    .cal-day.span { background: rgba(18, 63, 61, 0.10); }
+    .cal-day.span-start { border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+    .cal-day.span-end { border-top-right-radius: 14px; border-bottom-right-radius: 14px; }
+    .cal-day.picked .cal-num { box-shadow: 0 0 0 2px var(--muted); }
+    .cal-wd { font-size: 10px; font-weight: 800; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+    .cal-num { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 15px; font-weight: 800; line-height: 1; }
+    .cal-day.today .cal-num { background: var(--primary); color: #fff8eb; }
+    .cal-dots { display: flex; min-height: 6px; margin-top: auto; }
+    .cal-dots .cal-dot { width: 5px; height: 5px; background: var(--muted); opacity: 0.8; }
     .cal-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
     .cal-dot.work { background: var(--teal); }
     .cal-dot.receipt { background: var(--primary); }
     .cal-dot.mileage { background: var(--gold); }
     .cal-dot.note { background: var(--green); }
-    .cal-bar { position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--teal); opacity: 0.85; }
-    .cal-bar.start { left: 4px; border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
-    .cal-bar.end { right: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
     .cal-month-nav { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 6px; margin: 4px 0 8px; }
     .cal-nav-btn { width: 48px; height: 48px; border: 0; border-radius: 50%; background: #efe2ca; color: var(--ink); font-size: 26px; font-weight: 900; line-height: 1; cursor: pointer; }
     .cal-month-label { min-height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 18px; font-weight: 900; cursor: pointer; }
     .cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; text-align: center; font-size: 10px; font-weight: 900; text-transform: uppercase; color: var(--muted); }
-    .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 10px; font-size: 12px; font-weight: 800; color: var(--muted); }
-    .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
     .cal-status { margin: 8px 0 0; text-align: center; font-size: 12px; color: var(--muted); min-height: 1em; }
     .logbook-control-overlay.cal-day-overlay { z-index: 25; padding: 0; }
     .logbook-control-sheet.cal-day-sheet { width: min(100%, 560px); max-height: 82vh; border-radius: 22px 22px 0 0; padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: calSheetUp 0.22s ease-out; }
@@ -77,8 +76,11 @@
     .cal-add-label { font-size: 13px; font-weight: 900; color: var(--ink); margin-bottom: 8px; }
     .cal-add-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     #homeView .cal-title { color: #fff8eb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.82); }
-    #homeView .cal-day { background: rgba(255, 250, 240, 0.88); }
-    #homeView .cal-day.picked { background: #f1dfbd; }
+    #homeView .cal-day { color: #fff8eb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+    #homeView .cal-wd { color: #f6ead2; }
+    #homeView .cal-day.span { background: rgba(248, 223, 170, 0.16); }
+    #homeView .cal-dots .cal-dot { background: #f8dfaa; opacity: 0.9; }
+    #homeView .cal-day.picked .cal-num { box-shadow: 0 0 0 2px #f8dfaa; }
     .cal-add-btn { min-height: 48px; border: 1px solid rgba(156, 47, 34, 0.38); border-radius: 12px; background: #fff3e2; color: var(--primary-dark); font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; }
 
     body {
@@ -2236,9 +2238,6 @@
       </div>
       <div class="cal-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
       <div class="cal-grid" id="calMonthGrid"></div>
-      <div class="cal-legend" aria-hidden="true">
-        <span><i class="cal-dot work"></i>Work</span><span><i class="cal-dot receipt"></i>Receipt</span><span><i class="cal-dot mileage"></i>Miles</span><span><i class="cal-dot note"></i>Note</span>
-      </div>
       <p class="cal-status" id="calStatus"></p>
     </section>
 
@@ -3031,7 +3030,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.6.0';
+    const UI_VERSION = 'v1.6.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3845,27 +3844,22 @@
 
     function calDayCell(key, opts) {
       const items = calState.data[key] || [];
-      const types = ['work', 'receipt', 'mileage', 'note'].filter(function(t) {
-        return items.some(function(i) { return i.type === t; });
-      });
       const span = items.filter(function(i) { return i.type === 'work' && i.spanStart && i.spanEnd && i.spanStart !== i.spanEnd; })[0];
       const d = calParse(key);
       const cls = ['cal-day'];
       if (key === today()) cls.push('today');
       if (opts.out) cls.push('out');
       if (key === calState.day) cls.push('picked');
-      let bar = '';
       if (span) {
-        const barCls = ['cal-bar'];
-        if (key === span.spanStart || d.getDay() === 1) barCls.push('start');
-        if (key === span.spanEnd || d.getDay() === 0) barCls.push('end');
-        bar = '<span class="' + barCls.join(' ') + '"></span>';
+        cls.push('span');
+        if (key === span.spanStart || d.getDay() === 1) cls.push('span-start');
+        if (key === span.spanEnd || d.getDay() === 0) cls.push('span-end');
       }
       const label = friendlyDate(key) + (items.length ? ', ' + items.length + ' item' + (items.length === 1 ? '' : 's') : ', nothing logged');
-      return '<button type="button" class="' + cls.join(' ') + '" onclick="openCalendarDay(\'' + key + '\')" aria-label="' + escapeHtml(label) + '">' + bar +
+      return '<button type="button" class="' + cls.join(' ') + '" onclick="openCalendarDay(\'' + key + '\')" aria-label="' + escapeHtml(label) + '">' +
         (opts.weekday ? '<span class="cal-wd">' + d.toLocaleDateString([], { weekday: 'short' }) + '</span>' : '') +
         '<span class="cal-num">' + d.getDate() + '</span>' +
-        '<span class="cal-dots">' + types.map(function(t) { return '<i class="cal-dot ' + t + '"></i>'; }).join('') + '</span></button>';
+        '<span class="cal-dots">' + (items.length ? '<i class="cal-dot"></i>' : '') + '</span></button>';
     }
 
     function renderCalendarWeek() {
