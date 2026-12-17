@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.3.0';
+const API_VERSION = 'api-v1.4.0';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -243,6 +243,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'logbook' || action === 'getLogbook') return { ok: true, logbook: await getLogbook(env, user, payload.limit || 25) };
   if (action === 'taxSummary' || action === 'getTaxSummary') return { ok: true, taxSummary: await getTaxSummary(env, user) };
   if (action === 'reportData' || action === 'getReportData') return { ok: true, report: await getReportData(env, user, payload) };
+  if (action === 'calendarRange') return { ok: true, calendar: await getCalendarRange(env, user, payload) };
 
   if (action === 'updateLogbookEntry') return updateLogbookEntry(env, user, payload);
   if (action === 'softDeleteLogbookEntry') return softDeleteLogbookEntry(env, user, payload);
@@ -751,6 +752,34 @@ const NOT_DELETED = " AND UPPER(COALESCE(deleted, '')) NOT IN ('YES', 'TRUE', '1
 async function allRows(env, user, table, extra) {
   const res = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE user_id = ?' + NOT_DELETED + (extra || '')).bind(user.id).all();
   return res.results || [];
+}
+
+// Read-only: everything dated inside [start, end] (YYYY-MM-DD) for the Calendar.
+// A work log counts on every day it spans (hitch start..end, or its time blocks).
+async function getCalendarRange(env, user, payload) {
+  const isDay = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
+  let start = clean(payload.start);
+  let end = clean(payload.end);
+  if (!isDay(start) || !isDay(end)) {
+    const t = dateKey(new Date(), env);
+    start = t.slice(0, 8) + '01';
+    end = t.slice(0, 8) + '31';
+  }
+  if (end < start) { const x = start; start = end; end = x; }
+  const inRange = (d) => d && d >= start && d <= end;
+  const work = (await allRows(env, user, 'work_log')).map((r) => {
+    const item = mapWork(r);
+    const days = [dateKey(r.work_start_date, env), dateKey(r.work_end_date, env), dateKey(r.work_date || r.timestamp, env)];
+    (item.timeBlocks || []).forEach((b) => { days.push(dateKey(b.start, env)); days.push(dateKey(b.end, env)); });
+    const valid = days.filter(Boolean).sort();
+    item.spanStart = valid[0] || '';
+    item.spanEnd = valid[valid.length - 1] || '';
+    return item;
+  }).filter((w) => w.spanStart && w.spanStart <= end && w.spanEnd >= start);
+  const receipts = (await allRows(env, user, 'receipts')).filter((r) => inRange(dateKey(r.receipt_date || r.timestamp, env))).map(mapReceipt);
+  const mileage = (await allRows(env, user, 'mileage')).filter((r) => inRange(dateKey(r.trip_date || r.timestamp, env))).map(mapMileage);
+  const notes = (await allRows(env, user, 'notes')).filter((r) => inRange(dateKey(r.note_date || r.timestamp, env))).map(mapNote);
+  return { start, end, work, receipts, mileage, notes };
 }
 
 async function getWeeklyReview(env, user) {

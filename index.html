@@ -32,6 +32,55 @@
 
     * { box-sizing: border-box; }
 
+    /* ---------- Calendar ---------- */
+    .cal-card { padding: 12px; }
+    .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .cal-title { margin: 0; font-size: 18px; font-weight: 900; color: var(--ink); }
+    .cal-link-btn { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: #efe2ca; color: var(--ink); font-size: 13px; font-weight: 900; cursor: pointer; }
+    .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .cal-day { position: relative; min-height: 64px; padding: 6px 2px 8px; border: 1px solid rgba(197, 154, 69, 0.42); border-radius: 12px; background: rgba(255, 252, 245, 0.7); color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; font: inherit; overflow: hidden; }
+    .cal-grid .cal-day { min-height: 56px; padding-top: 5px; }
+    .cal-day.out { opacity: 0.42; }
+    .cal-day.today { border: 2px solid var(--primary); }
+    .cal-day.picked { background: #f1dfbd; }
+    .cal-wd { font-size: 10px; font-weight: 900; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+    .cal-num { font-size: 16px; font-weight: 900; line-height: 1.1; }
+    .cal-dots { display: flex; gap: 3px; min-height: 8px; margin-top: auto; }
+    .cal-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .cal-dot.work { background: var(--teal); }
+    .cal-dot.receipt { background: var(--primary); }
+    .cal-dot.mileage { background: var(--gold); }
+    .cal-dot.note { background: var(--green); }
+    .cal-bar { position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--teal); opacity: 0.85; }
+    .cal-bar.start { left: 4px; border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+    .cal-bar.end { right: 4px; border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+    .cal-month-nav { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 6px; margin: 4px 0 8px; }
+    .cal-nav-btn { width: 48px; height: 48px; border: 0; border-radius: 50%; background: #efe2ca; color: var(--ink); font-size: 26px; font-weight: 900; line-height: 1; cursor: pointer; }
+    .cal-month-label { min-height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 18px; font-weight: 900; cursor: pointer; }
+    .cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; text-align: center; font-size: 10px; font-weight: 900; text-transform: uppercase; color: var(--muted); }
+    .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 10px; font-size: 12px; font-weight: 800; color: var(--muted); }
+    .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .cal-status { margin: 8px 0 0; text-align: center; font-size: 12px; color: var(--muted); min-height: 1em; }
+    .logbook-control-overlay.cal-day-overlay { z-index: 25; padding: 0; }
+    .logbook-control-sheet.cal-day-sheet { width: min(100%, 560px); max-height: 82vh; border-radius: 22px 22px 0 0; padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); animation: calSheetUp 0.22s ease-out; }
+    @keyframes calSheetUp { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+    .cal-grip { width: 44px; height: 5px; margin: 0 auto 8px; border-radius: 999px; background: rgba(115, 95, 71, 0.4); }
+    .cal-day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .cal-day-list { display: grid; gap: 8px; }
+    .cal-item { width: 100%; min-height: 56px; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(197, 154, 69, 0.5); border-radius: 14px; background: #fffaf0; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+    .cal-item .cal-dot { width: 10px; height: 10px; }
+    .cal-item-title { display: block; font-size: 15px; font-weight: 900; overflow-wrap: anywhere; }
+    .cal-item-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .cal-item-tag { font-size: 11px; font-weight: 900; color: var(--teal); white-space: nowrap; }
+    .cal-empty { padding: 14px 4px; text-align: center; color: var(--muted); font-size: 14px; }
+    .cal-add { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(197, 154, 69, 0.4); }
+    .cal-add-label { font-size: 13px; font-weight: 900; color: var(--ink); margin-bottom: 8px; }
+    .cal-add-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    #homeView .cal-title { color: #fff8eb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.82); }
+    #homeView .cal-day { background: rgba(255, 250, 240, 0.88); }
+    #homeView .cal-day.picked { background: #f1dfbd; }
+    .cal-add-btn { min-height: 48px; border: 1px solid rgba(156, 47, 34, 0.38); border-radius: 12px; background: #fff3e2; color: var(--primary-dark); font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; }
+
     body {
       margin: 0;
       min-height: 100vh;
@@ -2141,6 +2190,14 @@
           </div>
         </section>
 
+        <section class="card dashboard-module cal-card" id="calendarModule" data-dashboard-module="calendar" aria-label="Calendar">
+          <div class="cal-head">
+            <h2 class="cal-title">This Week</h2>
+            <button class="cal-link-btn" type="button" onclick="openCalendarMonth()">Month &rsaquo;</button>
+          </div>
+          <div class="cal-week" id="calWeekStrip" aria-label="This week"></div>
+        </section>
+
         <section class="card dashboard-module review-card" id="weeklyReviewModule" data-dashboard-module="weeklyReview" aria-label="Bandito Review">
           <button class="review-toggle" id="banditoReviewToggle" type="button" onclick="toggleBanditoReview()" aria-expanded="false" aria-controls="banditoReviewBody">
             <span class="review-summary-copy">
@@ -2166,6 +2223,24 @@
         </section>
       </div>
     </main>
+
+    <section id="calendarView" class="card hidden">
+      <div class="section-head">
+        <h2 class="section-title">Calendar</h2>
+        <button class="home-btn" onclick="showView('homeView')">&larr; Home</button>
+      </div>
+      <div class="cal-month-nav">
+        <button class="cal-nav-btn" type="button" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">&lsaquo;</button>
+        <button class="cal-month-label" id="calMonthLabel" type="button" onclick="calendarGoToday()" title="Back to this month"></button>
+        <button class="cal-nav-btn" type="button" onclick="shiftCalendarMonth(1)" aria-label="Next month">&rsaquo;</button>
+      </div>
+      <div class="cal-weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+      <div class="cal-grid" id="calMonthGrid"></div>
+      <div class="cal-legend" aria-hidden="true">
+        <span><i class="cal-dot work"></i>Work</span><span><i class="cal-dot receipt"></i>Receipt</span><span><i class="cal-dot mileage"></i>Miles</span><span><i class="cal-dot note"></i>Note</span>
+      </div>
+      <p class="cal-status" id="calStatus"></p>
+    </section>
 
     <section id="logbookView" class="card hidden">
       <div class="section-head">
@@ -2740,6 +2815,7 @@
           <label class="settings-option"><span>Tax Helper</span><input type="checkbox" data-dashboard-pref="taxHelper"></label>
           <label class="settings-option"><span>Reports</span><input type="checkbox" data-dashboard-pref="reports"></label>
           <label class="settings-option"><span>Work Session</span><input type="checkbox" data-dashboard-pref="workSession"></label>
+          <label class="settings-option"><span>Calendar</span><input type="checkbox" data-dashboard-pref="calendar"></label>
           <label class="settings-option"><span>Bandito Review</span><input type="checkbox" data-dashboard-pref="weeklyReview"></label>
         </div>
         <div class="settings-actions">
@@ -2859,6 +2935,25 @@
     </div>
   </div>
 
+  <div id="calendarDay" class="logbook-control-overlay cal-day-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="calDayTitle" onclick="if (event.target.id === 'calendarDay') closeCalendarDay()">
+    <div class="logbook-control-sheet cal-day-sheet">
+      <div class="cal-grip" aria-hidden="true"></div>
+      <div class="cal-day-head">
+        <h2 class="logbook-control-title" id="calDayTitle">Day</h2>
+        <button class="settings-close" type="button" onclick="closeCalendarDay()" aria-label="Close day"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
+      </div>
+      <div class="cal-day-list" id="calDayList"></div>
+      <div class="cal-add">
+        <div class="cal-add-label">+ Add for this day</div>
+        <div class="cal-add-row">
+          <button class="cal-add-btn" type="button" onclick="addForCalendarDay('receiptView', 'receiptDate')">Receipt</button>
+          <button class="cal-add-btn" type="button" onclick="addForCalendarDay('mileageView', 'mileageDate')">Mileage</button>
+          <button class="cal-add-btn" type="button" onclick="addForCalendarDay('noteView', 'noteDate')">Note</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="logbookControls" class="logbook-control-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="logbookControlTitle" onclick="closeLogbookControlsFromBackdrop(event)">
     <div class="logbook-control-sheet">
       <section data-logbook-control-panel="actions">
@@ -2936,7 +3031,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.5.1';
+    const UI_VERSION = 'v1.6.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -2944,7 +3039,7 @@
       'Sniffing out write-offs...',
       'Counting receipts...'
     ];
-    const DEFAULT_DASHBOARD_ORDER = ['quickActions', 'workSession', 'weeklyReview'];
+    const DEFAULT_DASHBOARD_ORDER = ['quickActions', 'workSession', 'calendar', 'weeklyReview'];
     const DEFAULT_DASHBOARD_PREFS = {
       receipt: true,
       mileage: true,
@@ -2952,6 +3047,7 @@
       taxHelper: true,
       reports: true,
       workSession: true,
+      calendar: true,
       weeklyReview: true
     };
     const DEFAULT_LOGBOOK_PREFS = {
@@ -2981,7 +3077,9 @@
       if (event.key === 'Escape') {
         if (appConfirmResolve) { appConfirmAnswer(false); return; }
         closeSettings();
-        closeLogbookControls();
+        const lc = document.getElementById('logbookControls');
+        if (lc && !lc.classList.contains('hidden')) { closeLogbookControls(); return; }
+        closeCalendarDay();
       }
     });
 
@@ -2998,6 +3096,7 @@
       updateSettingsSummaries();
       setBanditoLoadingState();
       applyReceiptMode(getReceiptMode(), false);
+      renderCalendarWeek();
 
       apiGet('initialData')
         .then(function(data) {
@@ -3013,6 +3112,7 @@
           applyDefaultSettings();
           reconcileWorkSession(appState.activeSessions || {});
           renderWeeklyReview(appState.weeklyReview || {});
+          refreshCalendarWeek();
         })
         .catch(function(err) {
           backendOkay = false;
@@ -3140,8 +3240,11 @@
         const valid = Array.isArray(saved) ? saved.filter(function(key) {
           return DEFAULT_DASHBOARD_ORDER.indexOf(key) !== -1;
         }) : [];
-        DEFAULT_DASHBOARD_ORDER.forEach(function(key) {
-          if (valid.indexOf(key) === -1) valid.push(key);
+        // A module added in a new release goes after the one before it by default.
+        DEFAULT_DASHBOARD_ORDER.forEach(function(key, i) {
+          if (valid.indexOf(key) !== -1) return;
+          const prev = i > 0 ? valid.indexOf(DEFAULT_DASHBOARD_ORDER[i - 1]) : -1;
+          valid.splice(prev + 1, 0, key);
         });
         return valid;
       } catch (err) {
@@ -3192,6 +3295,8 @@
       const reviewModule = document.getElementById('weeklyReviewModule');
       if (workModule) workModule.classList.toggle('hidden', prefs.workSession === false);
       if (reviewModule) reviewModule.classList.toggle('hidden', prefs.weeklyReview === false);
+      const calendarModule = document.getElementById('calendarModule');
+      if (calendarModule) calendarModule.classList.toggle('hidden', prefs.calendar === false);
 
       const quickActions = document.getElementById('quickActions');
       const quickActionsModule = document.getElementById('quickActionsModule');
@@ -3392,7 +3497,7 @@
         return prefs[key] !== false;
       }).length;
       const dashboardMeta = document.getElementById('settingsDashboardMeta');
-      if (dashboardMeta) dashboardMeta.textContent = visibleCount + ' of 7 items shown';
+      if (dashboardMeta) dashboardMeta.textContent = visibleCount + ' of ' + Object.keys(DEFAULT_DASHBOARD_PREFS).length + ' items shown';
       const logbookPrefs = getLogbookPreferences();
       const logbookMeta = document.getElementById('settingsLogbookMeta');
       if (logbookMeta) logbookMeta.textContent = logbookViewLabel(logbookPrefs.defaultView) + (logbookPrefs.compactRows ? ' - compact rows' : ' - comfortable rows');
@@ -3658,7 +3763,8 @@
 
     function showView(id, options) {
       options = options || {};
-      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'reportView', 'logbookView'];
+      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'reportView', 'logbookView', 'calendarView'];
+      if (!options.keepCalendarDay) closeCalendarDay(options.fromBack === true);
       views.forEach(function(viewId) {
         document.getElementById(viewId).classList.toggle('hidden', viewId !== id);
       });
@@ -3671,6 +3777,8 @@
         applyReceiptContextDefaults();
       }
       if (id === 'reportView') setDefaultReportDates();
+      if (id === 'calendarView') renderCalendarMonth();
+      if (id === 'homeView') refreshCalendarWeek();
       if (id === 'startWorkView') applyWorkEntryMode(getWorkEntryMode());
       if (id === 'endWorkView') {
         const nd = document.getElementById('normalDayHours');
@@ -3678,13 +3786,270 @@
       }
       document.body.classList.toggle('inner-view', id !== 'homeView');
       if (!options.fromBack) {
-        if (id !== 'homeView' && currentViewId === 'homeView') pushAppLayer(id);
+        if (id !== 'homeView' && currentViewId === 'homeView' && !options.reuseLayer) pushAppLayer(id);
         else if (id === 'homeView' && currentViewId !== 'homeView') dropAppLayer();
       }
       currentViewId = id;
       refreshFileDropLabels();
       viewSnapshot = FORM_VIEWS.indexOf(id) >= 0 ? snapshotView(id) : null;
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /* ---------- Calendar (read-only view of saved records) ---------- */
+    const calState = { month: '', data: {}, day: '', loading: {} };
+
+    function calKey(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function calParse(key) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(key || ''));
+      return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+    }
+    function calAddDays(key, n) {
+      const d = calParse(key);
+      d.setDate(d.getDate() + n);
+      return calKey(d);
+    }
+    function calMonday(key) {
+      const d = calParse(key);
+      return calAddDays(key, -((d.getDay() + 6) % 7));
+    }
+    function calDaysBetween(a, b) {
+      return Math.round((calParse(b) - calParse(a)) / 86400000);
+    }
+
+    // Fetch a range and merge it into the per-day map.
+    function loadCalendarRange(start, end) {
+      const tag = start + '|' + end;
+      if (calState.loading[tag]) return calState.loading[tag];
+      const p = apiGet('calendarRange', { start: start, end: end }).then(function(res) {
+        const cal = (res && res.calendar) || {};
+        for (let k = start; k <= end; k = calAddDays(k, 1)) calState.data[k] = [];
+        const put = function(day, item) {
+          if (day >= start && day <= end) calState.data[day].push(item);
+        };
+        (cal.work || []).forEach(function(w) {
+          const a = w.spanStart || shortDate(w.date);
+          const b = w.spanEnd || a;
+          for (let k = a > start ? a : start; k <= b && k <= end; k = calAddDays(k, 1)) put(k, w);
+        });
+        (cal.receipts || []).forEach(function(r) { put(shortDate(r.date || r.timestamp), r); });
+        (cal.mileage || []).forEach(function(m) { put(shortDate(m.date || m.timestamp), m); });
+        (cal.notes || []).forEach(function(n) { put(shortDate(n.date || n.timestamp), n); });
+        return cal;
+      });
+      calState.loading[tag] = p;
+      p.then(function() { delete calState.loading[tag]; }, function() { delete calState.loading[tag]; });
+      return p;
+    }
+
+    function calDayCell(key, opts) {
+      const items = calState.data[key] || [];
+      const types = ['work', 'receipt', 'mileage', 'note'].filter(function(t) {
+        return items.some(function(i) { return i.type === t; });
+      });
+      const span = items.filter(function(i) { return i.type === 'work' && i.spanStart && i.spanEnd && i.spanStart !== i.spanEnd; })[0];
+      const d = calParse(key);
+      const cls = ['cal-day'];
+      if (key === today()) cls.push('today');
+      if (opts.out) cls.push('out');
+      if (key === calState.day) cls.push('picked');
+      let bar = '';
+      if (span) {
+        const barCls = ['cal-bar'];
+        if (key === span.spanStart || d.getDay() === 1) barCls.push('start');
+        if (key === span.spanEnd || d.getDay() === 0) barCls.push('end');
+        bar = '<span class="' + barCls.join(' ') + '"></span>';
+      }
+      const label = friendlyDate(key) + (items.length ? ', ' + items.length + ' item' + (items.length === 1 ? '' : 's') : ', nothing logged');
+      return '<button type="button" class="' + cls.join(' ') + '" onclick="openCalendarDay(\'' + key + '\')" aria-label="' + escapeHtml(label) + '">' + bar +
+        (opts.weekday ? '<span class="cal-wd">' + d.toLocaleDateString([], { weekday: 'short' }) + '</span>' : '') +
+        '<span class="cal-num">' + d.getDate() + '</span>' +
+        '<span class="cal-dots">' + types.map(function(t) { return '<i class="cal-dot ' + t + '"></i>'; }).join('') + '</span></button>';
+    }
+
+    function renderCalendarWeek() {
+      const strip = document.getElementById('calWeekStrip');
+      if (!strip) return;
+      const mon = calMonday(today());
+      let html = '';
+      for (let i = 0; i < 7; i++) html += calDayCell(calAddDays(mon, i), { weekday: true });
+      strip.innerHTML = html;
+    }
+
+    function refreshCalendarWeek() {
+      if (!backendOkay) { renderCalendarWeek(); return; }
+      const mon = calMonday(today());
+      loadCalendarRange(mon, calAddDays(mon, 6)).then(renderCalendarWeek).catch(function(err) { console.error(err); });
+    }
+
+    function openCalendarMonth() {
+      calState.month = today().slice(0, 7);
+      showView('calendarView');
+    }
+
+    function shiftCalendarMonth(n) {
+      const d = calParse((calState.month || today().slice(0, 7)) + '-01');
+      d.setMonth(d.getMonth() + n);
+      calState.month = calKey(d).slice(0, 7);
+      renderCalendarMonth();
+    }
+
+    function calendarGoToday() {
+      calState.month = today().slice(0, 7);
+      renderCalendarMonth();
+    }
+
+    function calMonthBounds() {
+      const first = (calState.month || today().slice(0, 7)) + '-01';
+      const gridStart = calMonday(first);
+      const last = calAddDays(calKey(new Date(calParse(first).getFullYear(), calParse(first).getMonth() + 1, 1)), -1);
+      const gridEnd = calAddDays(calMonday(last), 6);
+      return { first: first, last: last, gridStart: gridStart, gridEnd: gridEnd };
+    }
+
+    function paintCalendarMonth() {
+      const grid = document.getElementById('calMonthGrid');
+      const label = document.getElementById('calMonthLabel');
+      if (!grid) return;
+      const b = calMonthBounds();
+      if (label) label.textContent = calParse(b.first).toLocaleDateString([], { month: 'long', year: 'numeric' });
+      let html = '';
+      for (let k = b.gridStart; k <= b.gridEnd; k = calAddDays(k, 1)) {
+        html += calDayCell(k, { out: k < b.first || k > b.last });
+      }
+      grid.innerHTML = html;
+    }
+
+    function renderCalendarMonth() {
+      if (!calState.month) calState.month = today().slice(0, 7);
+      paintCalendarMonth();
+      const status = document.getElementById('calStatus');
+      const b = calMonthBounds();
+      const month = calState.month;
+      if (status) status.textContent = 'Loading...';
+      loadCalendarRange(b.gridStart, b.gridEnd).then(function() {
+        if (calState.month !== month) return;
+        paintCalendarMonth();
+        if (status) status.textContent = '';
+      }).catch(function(err) {
+        console.error(err);
+        if (status) status.textContent = 'Could not load this month. Check your connection.';
+      });
+    }
+
+    function calendarDayOpen() {
+      const el = document.getElementById('calendarDay');
+      return !!el && !el.classList.contains('hidden');
+    }
+
+    function calItemTitle(item) {
+      if (item.type === 'work') return item.site || item.client || 'Work';
+      if (item.type === 'receipt') return item.vendor || item.category || 'Receipt';
+      if (item.type === 'mileage') return item.title || 'Mileage';
+      return item.noteType || 'Note / Photo';
+    }
+
+    function calItemMeta(item, day) {
+      if (item.type === 'work') {
+        const parts = [];
+        if (item.site && item.client) parts.push(item.client);
+        if (item.spanStart && item.spanEnd && item.spanStart !== item.spanEnd) {
+          parts.push('Day ' + (calDaysBetween(item.spanStart, day) + 1) + ' of ' + (calDaysBetween(item.spanStart, item.spanEnd) + 1));
+        }
+        if (isDayRate(item)) parts.push(daysText(item.billableDays) ? daysText(item.billableDays) + ' billed' : 'Day rate');
+        else if (item.hours) parts.push(item.hours + ' hrs');
+        const times = workBlocksText(item);
+        if (times && !(item.spanStart && item.spanEnd && item.spanStart !== item.spanEnd)) parts.push(times);
+        if (String(item.status || '').toLowerCase().indexOf('start') === 0) parts.push('Open');
+        return parts.join(' \u00b7 ');
+      }
+      if (item.type === 'receipt') return [item.amount ? money(item.amount) : '', item.category, item.site || item.client].filter(Boolean).join(' \u00b7 ');
+      if (item.type === 'mileage') return [item.miles ? item.miles + ' mi' : '', item.purpose, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : ''].filter(Boolean).join(' \u00b7 ');
+      return [String(item.note || '').slice(0, 80), item.site || item.client].filter(Boolean).join(' \u00b7 ');
+    }
+
+    function renderCalendarDay() {
+      const key = calState.day;
+      const title = document.getElementById('calDayTitle');
+      const list = document.getElementById('calDayList');
+      if (!key || !list) return;
+      if (title) title.textContent = calParse(key).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+      const items = calState.data[key];
+      if (!items) { list.innerHTML = '<div class="cal-empty">Loading...</div>'; return; }
+      if (!items.length) { list.innerHTML = '<div class="cal-empty">Nothing logged this day.</div>'; return; }
+      const order = { work: 0, mileage: 1, receipt: 2, note: 3 };
+      list.innerHTML = items.slice().sort(function(a, b) { return order[a.type] - order[b.type]; }).map(function(item) {
+        const ref = item.type + ':' + item.id;
+        logbookEntryMap[ref] = item;
+        return '<button type="button" class="cal-item" onclick="openCalendarItem(\'' + escapeHtml(ref).replace(/'/g, '&#39;') + '\')">' +
+          '<i class="cal-dot ' + item.type + '"></i>' +
+          '<span><span class="cal-item-title">' + escapeHtml(calItemTitle(item)) + '</span><span class="cal-item-meta">' + escapeHtml(calItemMeta(item, key)) + '</span></span>' +
+          '<span class="cal-item-tag">' + escapeHtml(labelForLogbookType(item.type)) + ' &rsaquo;</span></button>';
+      }).join('');
+    }
+
+    function openCalendarDay(key) {
+      calState.day = key;
+      renderCalendarDay();
+      const el = document.getElementById('calendarDay');
+      if (!el) return;
+      if (!calendarDayOpen()) {
+        el.classList.remove('hidden');
+        document.body.classList.add('modal-open');
+        pushAppLayer('calendar-day');
+      }
+      if (currentViewId === 'calendarView') paintCalendarMonth(); else renderCalendarWeek();
+      if (!calState.data[key]) {
+        loadCalendarRange(key, key).then(renderCalendarDay).catch(function() {
+          const list = document.getElementById('calDayList');
+          if (list) list.innerHTML = '<div class="cal-empty">Could not load this day.</div>';
+        });
+      }
+    }
+
+    function closeCalendarDay(fromBack) {
+      if (!calendarDayOpen()) return;
+      document.getElementById('calendarDay').classList.add('hidden');
+      if (fromBack !== true) dropAppLayer();
+      const lc = document.getElementById('logbookControls');
+      if (!lc || lc.classList.contains('hidden')) document.body.classList.remove('modal-open');
+      calState.day = '';
+      if (currentViewId === 'calendarView') paintCalendarMonth(); else renderCalendarWeek();
+    }
+
+    function openCalendarItem(ref) {
+      openLogbookActions(ref);
+    }
+
+    // After an edit or delete from the day sheet, reload that day and the screen under it.
+    function reloadCalendarAfterChange() {
+      const key = calState.day;
+      calState.data = {};
+      renderCalendarDay();
+      const done = function() { renderCalendarDay(); if (currentViewId === 'calendarView') paintCalendarMonth(); else renderCalendarWeek(); };
+      if (currentViewId === 'calendarView') {
+        const b = calMonthBounds();
+        loadCalendarRange(b.gridStart, b.gridEnd).then(done).catch(console.error);
+      } else {
+        const mon = calMonday(today());
+        const a = key < mon ? key : mon;
+        const z = key > calAddDays(mon, 6) ? key : calAddDays(mon, 6);
+        loadCalendarRange(a, z).then(done).catch(console.error);
+      }
+    }
+
+    // "+ Add for this day": open the form with its date set to the picked day.
+    function addForCalendarDay(viewId, dateFieldId) {
+      const key = calState.day || today();
+      closeCalendarDay();
+      showView(viewId);
+      const field = document.getElementById(dateFieldId);
+      if (field) {
+        field.value = key;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      viewSnapshot = FORM_VIEWS.indexOf(viewId) >= 0 ? snapshotView(viewId) : null;
     }
 
     /* ---------- Tap outside a screen to go back Home ---------- */
@@ -3727,21 +4092,43 @@
     // Each open screen or sheet adds one history entry, so Back closes it
     // instead of leaving the app.
     let ignoreNextPop = 0;
+    // Several closes in one tap (sheet + screen) are batched into one step back,
+    // and a close followed by an open just swaps the entry.
+    let appLayerDepth = 0;
+    let pendingLayerDrops = 0;
+    let layerDropTimer = null;
     function pushAppLayer(name) {
-      try { history.pushState({ btLayer: name }, ''); } catch (e) {}
+      if (pendingLayerDrops > 0) {
+        pendingLayerDrops -= 1;
+        try { history.replaceState({ btLayer: name }, ''); } catch (e) {}
+        return;
+      }
+      try { history.pushState({ btLayer: name }, ''); appLayerDepth += 1; } catch (e) {}
     }
     function dropAppLayer() {
-      if (history.state && history.state.btLayer) {
+      if (!(history.state && history.state.btLayer)) return;
+      if (appLayerDepth - pendingLayerDrops <= 0) return;
+      pendingLayerDrops += 1;
+      if (layerDropTimer) return;
+      layerDropTimer = setTimeout(function() {
+        layerDropTimer = null;
+        const n = pendingLayerDrops;
+        pendingLayerDrops = 0;
+        if (n <= 0) return;
+        appLayerDepth = Math.max(0, appLayerDepth - n);
         ignoreNextPop += 1;
-        history.back();
-      }
+        history.go(-n);
+      }, 0);
     }
     window.addEventListener('popstate', function() {
       if (ignoreNextPop > 0) { ignoreNextPop -= 1; return; }
+      appLayerDepth = Math.max(0, appLayerDepth - 1);
       const confirmBox = document.getElementById('appConfirm');
       if (confirmBox && !confirmBox.classList.contains('hidden')) { pushAppLayer('confirm-guard'); appConfirmAnswer(false); return; }
       const logbookControls = document.getElementById('logbookControls');
       if (logbookControls && !logbookControls.classList.contains('hidden')) { closeLogbookControls(true); return; }
+      const calDay = document.getElementById('calendarDay');
+      if (calDay && !calDay.classList.contains('hidden')) { closeCalendarDay(true); return; }
       const settings = document.getElementById('appSettings');
       if (settings && !settings.classList.contains('hidden')) { closeSettings(true); return; }
       if (currentViewId !== 'homeView') {
@@ -5263,7 +5650,7 @@
       if (wasOpen && fromBack !== true) dropAppLayer();
       if (overlay) overlay.classList.add('hidden');
       selectedLogbookEntry = null;
-      document.body.classList.remove('modal-open');
+      if (!calendarDayOpen()) document.body.classList.remove('modal-open');
     }
 
     function closeLogbookControlsFromBackdrop(event) {
@@ -5409,8 +5796,9 @@
       setLogbookControlBusy(false);
       closeLogbookControls();
       toast(message);
-      showView('logbookView');
       window.setTimeout(refreshWeeklyReview, 1200);
+      if (calendarDayOpen()) { reloadCalendarAfterChange(); return; }
+      showView('logbookView');
     }
 
     function logbookMeta(item) {
