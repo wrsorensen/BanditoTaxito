@@ -2117,6 +2117,45 @@
 
     /* ---------- v1.5.0 ---------- */
     #hitchEstimateBox { margin-top: 10px; }
+    /* ---------- v1.7.0 borderless look: icons and lists instead of boxes ---------- */
+    .shortcut-button { border: 0; background: transparent; box-shadow: none; width: 48px; height: 48px; flex-basis: 48px; }
+    .shortcut-button .ui-icon, .shortcut-button .header-svg { width: 28px; height: 28px; flex-basis: 28px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)); }
+    .shortcut-button:active { background: rgba(248, 223, 170, 0.18); border-radius: 50%; }
+    .home-btn { background: transparent; padding: 10px 6px; font-size: 15px; }
+
+    #homeView .dashboard-module.card:not(.active-session) { border: 0; background: transparent; box-shadow: none; padding-left: 2px; padding-right: 2px; }
+    #homeView .quick-grid { gap: 6px 10px; }
+    #homeView .tool-btn, #homeView .tool-btn.primary-tool {
+      flex-direction: column; justify-content: center; text-align: center; gap: 6px;
+      min-height: 112px; padding: 10px 6px; border: 0; border-radius: 16px; background: transparent; box-shadow: none;
+    }
+    #homeView .tool-btn:active { background: rgba(248, 223, 170, 0.16); }
+    #homeView .tool-icon { width: 44px; height: 44px; flex: 0 0 44px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85)); }
+    #homeView .tool-copy { justify-items: center; text-align: center; }
+    #homeView .tool-label { font-size: 16px; }
+    #homeView .tool-helper { font-size: 12px; }
+    #homeView .work-btn, #homeView .work-btn.end { border: 0; background: linear-gradient(180deg, #b23a2a, #8a281c); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3); min-height: 64px; }
+    #homeView .work-btn .work-icon, #homeView .work-btn .work-label, #homeView .work-btn .work-helper { color: #fff8eb; }
+    #homeView .review-toggle { border-top: 1px solid rgba(248, 223, 170, 0.35); border-radius: 0; }
+    #homeView .cal-link-btn { background: transparent; color: #f8dfaa; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+
+    .settings-menu-btn { border: 0; border-bottom: 1px solid rgba(212, 179, 125, 0.55); border-radius: 0; background: transparent; padding: 10px 4px; min-height: 64px; }
+    .settings-menu-btn:active { background: rgba(197, 154, 69, 0.14); }
+    .settings-menu-icon { background: transparent; width: 40px; height: 40px; flex-basis: 40px; }
+    .settings-menu-icon .inline-svg { width: 26px; height: 26px; }
+    .settings-menu-section { gap: 0; }
+    .settings-menu-heading { margin-bottom: 4px; }
+    .settings-admin-section .settings-menu-btn { background: transparent; color: #fff4e0; border-bottom-color: rgba(243, 217, 164, 0.25); }
+    .settings-admin-section .settings-menu-meta { color: #e6d2ad; }
+    .settings-admin-section .settings-menu-icon { color: #f3d9a4; }
+
+    .logbook-toolbar { display: flex; flex-wrap: nowrap; gap: 0; padding: 0; border: 0; border-bottom: 1px solid rgba(212, 179, 125, 0.7); border-radius: 0; background: transparent; }
+    .logbook-filter-btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 2px; font-size: 11px; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+    .logbook-filter-btn.active { background: transparent; color: var(--primary); border-bottom-color: var(--primary); box-shadow: none; }
+    .logbook-card { border: 0; border-bottom: 1px solid rgba(212, 179, 125, 0.6); border-radius: 0; background: transparent; }
+    .logbook-row-action { border: 0; background: transparent; }
+    .logbook-row-action:active { background: rgba(197, 154, 69, 0.2); }
+    .logbook-summary-chip { border: 0; background: transparent; }
   </style>
 </head>
 <body>
@@ -2129,7 +2168,7 @@
         </div>
         <div class="header-shortcuts" aria-label="App shortcuts">
           <button class="shortcut-button" type="button" onclick="openSettings()" aria-label="Open Settings" title="Settings">
-            <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10"></path><path d="M18 7h2"></path><circle cx="16" cy="7" r="2"></circle><path d="M4 17h2"></path><path d="M10 17h10"></path><circle cx="8" cy="17" r="2"></circle></svg>
+            <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
           </button>
           <button class="shortcut-button" type="button" onclick="showView('logbookView')" aria-label="Open Logbook" title="Logbook">
             <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21V5.5z"></path><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5A2.5 2.5 0 0 1 20 21V5.5z"></path><path d="M7 7h2"></path><path d="M15 7h2"></path><path d="M15 11h2"></path><path d="M7 11h2"></path></svg>
@@ -3030,7 +3069,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.6.1';
+    const UI_VERSION = 'v1.7.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
