@@ -2053,6 +2053,16 @@
       min-height: 36px; padding: 6px 12px; border: 0; border-radius: 999px;
       background: #f3d9a4; color: #3a2a1d; font-size: 12px; font-weight: 900; cursor: pointer;
     }
+
+    /* ---------- v1.3.2: wide review card ---------- */
+    .review-item.review-wide { grid-column: 1 / -1; padding: 12px 14px; gap: 12px; }
+    .review-wide-copy { display: grid; gap: 3px; min-width: 0; }
+    .review-wide-label { font-size: 14px; font-weight: 900; }
+    .review-wide-value { font-size: 12px; font-weight: 700; opacity: 0.92; }
+    .review-wide-action {
+      flex: 0 0 auto; padding: 8px 12px; border-radius: 999px;
+      background: #fff1df; color: var(--primary-dark); font-size: 12px; font-weight: 900; white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -2871,7 +2881,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.3.1';
+    const UI_VERSION = 'v1.3.2';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4255,14 +4265,18 @@
       const activeWork = showWork ? getActiveSession() : null;
       if (activeWork) {
         items.unshift({
-          key: 'openWorkSession', label: 'Open work session', value: 'Started ' + prettyDateTime(activeWork.startTime),
+          key: 'openWorkSession', label: 'Open work session', value: 'Started ' + friendlyDateTime(activeWork.startTime), sub: openDurationText(activeWork.startTime),
+          wide: true, action: 'End Work',
           type: 'bad', needsReview: true, recordType: 'work', reason: 'Work session started but not finished.'
         });
       }
 
       document.getElementById('reviewList').innerHTML = items.length ? items.map(function(item) {
-        const content = '<span>' + escapeHtml(item.label) + '</span><span class="count">' + escapeHtml(item.value) + '</span>';
-        return '<button class="review-item ' + item.type + ' needs-review" type="button" data-review-issue="' + escapeAttr(item.key) + '" onclick="openReviewIssue(this.dataset.reviewIssue)" title="' + escapeAttr(item.reason) + '">' + content + '</button>';
+        const content = item.wide
+          ? '<span class="review-wide-copy"><span class="review-wide-label">' + escapeHtml(item.label) + '</span><span class="review-wide-value">' + escapeHtml(item.value) + '</span>' + (item.sub ? '<span class="review-wide-value">' + escapeHtml(item.sub) + '</span>' : '') + '</span>' +
+            (item.action ? '<span class="review-wide-action">' + escapeHtml(item.action) + ' &rsaquo;</span>' : '')
+          : '<span>' + escapeHtml(item.label) + '</span><span class="count">' + escapeHtml(item.value) + '</span>';
+        return '<button class="review-item ' + item.type + (item.wide ? ' review-wide' : '') + ' needs-review" type="button" data-review-issue="' + escapeAttr(item.key) + '" onclick="openReviewIssue(this.dataset.reviewIssue)" title="' + escapeAttr(item.reason) + '">' + content + '</button>';
       }).join('') : '<div class="review-item neutral"><span>All clear</span><span class="count">0</span></div>';
 
       const troubleCount = items.reduce(function(total, item) {
@@ -6080,6 +6094,28 @@
       const offset = date.getTimezoneOffset();
       const local = new Date(date.getTime() - offset * 60000);
       return local.toISOString().slice(0, 16);
+    }
+
+    // "Today 7:56 AM", "Yesterday 7:56 AM", or "Mon, Dec 15, 7:56 AM".
+    function friendlyDateTime(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (isNaN(date.getTime())) return String(value);
+      const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const startOfDay = function(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+      const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86400000);
+      if (days === 0) return 'Today ' + time;
+      if (days === 1) return 'Yesterday ' + time;
+      return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + time;
+    }
+
+    // "Open 36 hrs" / "Open 3 days" for long-open sessions.
+    function openDurationText(value) {
+      const date = new Date(value);
+      if (isNaN(date.getTime())) return '';
+      const hours = Math.floor((Date.now() - date.getTime()) / 3600000);
+      if (hours < 1) return '';
+      return hours < 48 ? 'Open ' + hours + ' hr' + (hours === 1 ? '' : 's') : 'Open ' + Math.floor(hours / 24) + ' days';
     }
 
     function prettyDateTime(value) {
