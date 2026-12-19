@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.3';
+const API_VERSION = 'api-v1.4.4';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -1134,9 +1134,11 @@ async function callGeminiReceiptDraft(env, filePayloads) {
   parts.push({ text: prompt });
 
   const requestBody = JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } } });
-  // Gemini 5xx (overloaded/internal) is often brief: retry once, then try the newer model once.
-  const attempts = [model, model];
+  // Slow or 5xx: try the newer model next, then the configured one again.
+  const attempts = [model];
   if (RECEIPT_AI.fallbackModel !== model) attempts.push(RECEIPT_AI.fallbackModel);
+  attempts.push(model);
+  const trace = [];
   // Whole AI read must finish inside ~75s so the page (90s) always gets an answer.
   const started = Date.now();
   let res, text;
@@ -1145,26 +1147,31 @@ async function callGeminiReceiptDraft(env, filePayloads) {
     if (i > 0) await new Promise((r) => setTimeout(r, 1500));
     const left = 75000 - (Date.now() - started);
     if (left < 10000) break;
+    const t0 = Date.now();
+    const short = model.replace(/^gemini-/, '');
     try {
       res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: requestBody,
-        signal: AbortSignal.timeout(Math.min(45000, left))
+        signal: AbortSignal.timeout(Math.min(30000, left))
       });
       text = await res.text();
     } catch (err) {
-      logAiFailure('TIMEOUT attempt=' + (i + 1), model, String((err && err.message) || err));
+      const name = (err && err.name) || 'Error';
+      trace.push(short + ' ' + (name === 'TimeoutError' || name === 'AbortError' ? 'no answer' : name) + ' ' + Math.round((Date.now() - t0) / 1000) + 's');
+      logAiFailure('FETCH_FAIL attempt=' + (i + 1), model, name + ': ' + String((err && err.message) || err));
       res = null;
       continue;
     }
+    trace.push(short + ' HTTP ' + res.status + ' ' + Math.round((Date.now() - t0) / 1000) + 's');
     if (res.status >= 200 && res.status < 300) break;
     logAiFailure('HTTP_' + res.status + ' attempt=' + (i + 1), model, text);
     if (res.status < 500) break;
   }
-  if (!res) throw new Error('GEMINI_TIMEOUT');
+  if (!res) throw new Error('GEMINI_TIMEOUT [' + trace.join(', ') + ']');
   if (res.status < 200 || res.status >= 300) {
-    throw new Error('GEMINI_HTTP_' + res.status);
+    throw new Error('GEMINI_HTTP_' + res.status + ' [' + trace.join(', ') + ']');
   }
   const body = parseJsonSafe(text, null);
   if (!body) { logAiFailure('BAD_RESPONSE', model, text); throw new Error('GEMINI_BAD_RESPONSE'); }
@@ -1302,6 +1309,12 @@ function validateRequestId(requestId) {
 
 function safeReceiptAiError(err) {
   const m = String((err && err.message) || err || '');
+  const tr = m.match(/\[([^\]]*)\]$/);
+  const msg = safeReceiptAiErrorText(m);
+  return tr && tr[1] ? msg + ' (Tried: ' + tr[1] + ')' : msg;
+}
+
+function safeReceiptAiErrorText(m) {
   if (m.indexOf('CONFIG_MISSING') !== -1) return 'Receipt AI is not set up yet (Gemini key missing). Manual entry still works.';
   if (m.indexOf('GEMINI_TIMEOUT') !== -1) return 'Gemini took too long to read this receipt. Try again, try a photo instead of a PDF, or enter it manually.';
   if (m.indexOf('GEMINI_HTTP_400') !== -1) return 'Gemini rejected the receipt request. Manual entry still works.';
