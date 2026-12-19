@@ -8,12 +8,12 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.7';
+const API_VERSION = 'api-v1.4.8';
 
 const RECEIPT_AI = {
-  // 12/19: 3.6/3.8 flash were hanging or 503 'high demand' for this key; 3.5 + lite are the fallbacks.
-  defaultModel: 'gemini-3.5-flash',
-  fallbackModels: ['gemini-3.1-flash-lite', 'gemini-3.6-flash'],
+  // 12/19 admin check: full flash models hung or 503 'high demand'; lite models answered in 1-5s.
+  defaultModel: 'gemini-3.5-flash-lite',
+  fallbackModels: ['gemini-3.1-flash-lite', 'gemini-3.5-flash'],
   draftMinutes: 10,
   maxImageBytes: 6 * 1024 * 1024,
   maxImageCount: 4,
@@ -1154,7 +1154,7 @@ async function callGeminiReceiptDraft(env, filePayloads) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: requestBody,
-        signal: AbortSignal.timeout(Math.min(i === 0 ? 30000 : 20000, left))
+        signal: AbortSignal.timeout(Math.min(25000, left))
       });
       text = await res.text();
     } catch (err) {
@@ -1167,7 +1167,8 @@ async function callGeminiReceiptDraft(env, filePayloads) {
     trace.push(short + ' HTTP ' + res.status + ' ' + Math.round((Date.now() - t0) / 1000) + 's');
     if (res.status >= 200 && res.status < 300) break;
     logAiFailure('HTTP_' + res.status + ' attempt=' + (i + 1), model, text);
-    if (res.status < 500) break;
+    // 401/403/429 mean the key or quota: another model won't help. Anything else: try the next one.
+    if (res.status === 401 || res.status === 403 || res.status === 429) break;
   }
   if (!res) throw new Error('GEMINI_TIMEOUT [' + trace.join(', ') + ']');
   if (res.status < 200 || res.status >= 300) {
