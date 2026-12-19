@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.4';
+const API_VERSION = 'api-v1.4.5';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -275,6 +275,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action.indexOf('admin') === 0) {
     if (!user.isAdmin) throw new ApiError('Admins only.', 403, 'NOT_ADMIN');
     if (action === 'adminListUsers') return adminListUsers(env);
+    if (action === 'adminAiPing') return adminAiPing(env);
     if (action === 'adminAddUser') return adminAddUser(env, user, payload);
     if (action === 'adminUpdateUser') return adminUpdateUser(env, user, payload);
     if (action === 'adminSetUserActive') return adminSetUserActive(env, user, payload);
@@ -1212,6 +1213,31 @@ function extractJsonText(text) {
     }
   }
   return '';
+}
+
+// Admin check: can the Worker reach Gemini at all? Text-only, no receipt data.
+async function adminAiPing(env) {
+  const apiKey = clean(env.GEMINI_API_KEY);
+  const out = { ok: true, keyPresent: !!apiKey, keyLength: apiKey.length, checks: [] };
+  if (!apiKey) return out;
+  const base = 'https://generativelanguage.googleapis.com/v1beta/models';
+  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
+  const run = async (name, url, init) => {
+    const t0 = Date.now();
+    try {
+      const res = await fetch(url, Object.assign({ headers, signal: AbortSignal.timeout(20000) }, init || {}));
+      const text = await res.text();
+      out.checks.push({ name, status: res.status, seconds: Math.round((Date.now() - t0) / 100) / 10, body: text.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[KEY]').slice(0, 300) });
+    } catch (err) {
+      out.checks.push({ name, error: ((err && err.name) || 'Error') + ': ' + String((err && err.message) || err).slice(0, 200), seconds: Math.round((Date.now() - t0) / 100) / 10 });
+    }
+  };
+  await run('list models', base + '?pageSize=1');
+  const body = JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the word OK.' }] }], generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } });
+  for (const m of [RECEIPT_AI.defaultModel, RECEIPT_AI.fallbackModel]) {
+    await run('say OK ' + m, base + '/' + m + ':generateContent', { method: 'POST', body });
+  }
+  return out;
 }
 
 function logAiFailure(code, model, details) {
