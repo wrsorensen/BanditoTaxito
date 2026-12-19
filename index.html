@@ -3136,7 +3136,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.8.1';
+    const UI_VERSION = 'v1.8.2';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -6484,7 +6484,7 @@
       localStorage.setItem(RECEIPT_MODE_KEY, normalized);
       applyReceiptMode(normalized, true);
       // Photos already picked in Manual: read them now instead of making the user pick again.
-      if (normalized === 'ai' && !receiptAiRequestId && !receiptAiDraftData && getReceiptImageFiles(document.getElementById('receiptFile')).length) {
+      if (normalized === 'ai' && !receiptAiRequestId && !receiptAiDraftData && getReceiptAiFiles(document.getElementById('receiptFile')).length) {
         generateReceiptAiDraft();
       }
     }
@@ -6517,7 +6517,7 @@
       resetReceiptAiState(false);
       const fileInput = document.getElementById('receiptFile');
       const files = getInputFiles(fileInput);
-      const imageFiles = getReceiptImageFiles(fileInput);
+      const imageFiles = getReceiptAiFiles(fileInput);
       const panel = document.getElementById('receiptAiPanel');
       const mode = getReceiptMode();
       applyReceiptMode(mode, false);
@@ -6528,11 +6528,11 @@
           : 'Manual mode is ready. Add a photo or PDF if you want proof attached.';
       } else if (!imageFiles.length) {
         panel.textContent = mode === 'ai'
-          ? 'AI draft currently supports receipt photos only. These files can still be saved manually.'
+          ? 'AI draft reads receipt photos and PDFs only. These files can still be saved manually.'
           : receiptFileCountLabel(files.length) + ' attached for manual receipt entry.';
       } else {
         panel.textContent = mode === 'ai'
-          ? receiptFileCountLabel(imageFiles.length, 'photo') + ' selected. Starting AI draft...'
+          ? receiptFileCountLabel(imageFiles.length) + ' selected. Starting AI draft...'
           : receiptFileCountLabel(files.length) + ' attached. Manual mode is on: tap AI Capture to have AI read it.';
         if (mode === 'ai') generateReceiptAiDraft();
         else toast('Manual mode is on. Tap AI Capture to have AI read the receipt.');
@@ -6542,7 +6542,7 @@
     function generateReceiptAiDraft() {
       const fileInput = document.getElementById('receiptFile');
       const files = getInputFiles(fileInput);
-      const imageFiles = getReceiptImageFiles(fileInput).slice(0, 4);
+      const imageFiles = getReceiptAiFiles(fileInput).slice(0, 4);
       const panel = document.getElementById('receiptAiPanel');
       if (!navigator.onLine) {
         if (panel) panel.textContent = 'AI receipt reading needs internet. Your proof is still attached; continue manually or retry later.';
@@ -6555,11 +6555,11 @@
         return;
       }
       if (!imageFiles.length) {
-        if (panel) panel.textContent = 'AI draft currently supports receipt photos only. These files can still be saved manually.';
-        toast('AI draft currently supports receipt photos only. Save these files manually.');
+        if (panel) panel.textContent = 'AI draft reads receipt photos and PDFs only. These files can still be saved manually.';
+        toast('AI draft reads receipt photos and PDFs only. Save these files manually.');
         return;
       }
-      if (getReceiptImageFiles(fileInput).length > 4) {
+      if (getReceiptAiFiles(fileInput).length > 4) {
         toast('AI will read the first 4 photos. All selected files will still save.');
       }
 
@@ -6568,14 +6568,14 @@
       toast('Reading receipt...');
       prepareReceiptAiFiles(imageFiles, function(filePayloads) {
         if (!filePayloads.length) {
-          showReceiptAiFailure('Could not prepare these photos. You can still enter the receipt manually.');
+          showReceiptAiFailure('Could not prepare these files. You can still enter the receipt manually.');
           return;
         }
         const tooLarge = filePayloads.some(function(filePayload) {
           return filePayload.base64Data && filePayload.base64Data.length > 9000000;
         });
         if (tooLarge) {
-          showReceiptAiFailure('One photo is too large for AI reading. Retake it closer or continue manually.');
+          showReceiptAiFailure('One file is too large for AI reading. Use a smaller PDF, retake the photo closer, or continue manually.');
           return;
         }
 
@@ -6596,13 +6596,31 @@
       });
     }
 
-    function getReceiptImageFiles(input) {
+    function getReceiptAiFiles(input) {
       return getInputFiles(input).filter(function(file) {
         const type = String(file.type || '').toLowerCase();
         if (type.startsWith('image/')) return true;
         // Some Android pickers hand over photos with no type: fall back to the file name.
+        if (isReceiptPdf(file)) return true;
         return (!type || type === 'application/octet-stream') && /\.(jpe?g|png|webp|heic|heif)$/i.test(String(file.name || ''));
       });
+    }
+
+    function isReceiptPdf(file) {
+      const type = String((file && file.type) || '').toLowerCase();
+      return type === 'application/pdf' || ((!type || type === 'application/octet-stream') && /\.pdf$/i.test(String((file && file.name) || '')));
+    }
+
+    function readReceiptPdf(file, callback) {
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        callback({ name: file.name, mimeType: 'application/pdf', base64Data: event.target.result });
+      };
+      reader.onerror = function() {
+        toast('PDF read failed. Save without AI or retry.');
+        callback(null);
+      };
+      reader.readAsDataURL(file);
     }
 
     function prepareReceiptAiFiles(files, callback) {
@@ -6613,7 +6631,7 @@
           callback(payloads);
           return;
         }
-        compressImageFile(files[index], function(filePayload) {
+        (isReceiptPdf(files[index]) ? readReceiptPdf : compressImageFile)(files[index], function(filePayload) {
           if (filePayload && filePayload.base64Data) payloads.push(filePayload);
           index += 1;
           prepareNext();

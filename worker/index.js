@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.0';
+const API_VERSION = 'api-v1.4.1';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -1103,7 +1103,7 @@ async function callGeminiReceiptDraft(env, filePayloads) {
   const prepared = validateReceiptAiFiles(filePayloads);
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const prompt = [
-    'Read the attached receipt or invoice image(s) and return one JSON object only.',
+    'Read the attached receipt or invoice image(s) or PDF(s) and return one JSON object only.',
     'The images may be multiple proofs for one purchase, such as a detailed invoice plus a credit-card receipt.',
     'Treat them as one transaction. Do not double-count totals. Prefer detailed invoice lines for purchase notes and the payment slip for payment/card proof.',
     'Do not use markdown, code fences, commentary, or extra text.',
@@ -1203,7 +1203,7 @@ function validateReceiptAiFiles(files) {
   if (files.length > RECEIPT_AI.maxImageCount) throw new Error('TOO_MANY_IMAGES');
   return files.map((f) => {
     const mimeType = clean(f.mimeType).toLowerCase();
-    if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].indexOf(mimeType) === -1) throw new Error('UNSUPPORTED_IMAGE');
+    if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'].indexOf(mimeType) === -1) throw new Error('UNSUPPORTED_IMAGE');
     const base64 = String(f.base64Data || '').replace(/^data:[^,]+,/, '').replace(/\s/g, '');
     if (!base64) throw new Error('IMAGE_MISSING');
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error('IMAGE_INVALID');
@@ -1288,9 +1288,9 @@ function safeReceiptAiError(err) {
   if (m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is temporarily unavailable. Try again or enter the receipt manually.';
   if (m.indexOf('GEMINI_BAD_JSON') !== -1) return 'Gemini returned an unreadable draft response. Retry once or enter the receipt manually.';
   if (m.indexOf('GEMINI_BAD_RESPONSE') !== -1) return 'Gemini returned an incomplete response. Retry once or enter the receipt manually.';
-  if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'AI reading supports JPG, PNG, and WebP receipt photos.';
+  if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'AI reading supports JPG, PNG, and WebP photos and PDFs.';
   if (m.indexOf('TOO_MANY_IMAGES') !== -1) return 'AI reading supports up to 4 receipt photos at a time.';
-  if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'Receipt photo is too large for AI reading. Retake it closer or continue manually.';
+  if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'Receipt file is too large for AI reading (6 MB max). Use a smaller file or continue manually.';
   if (m.indexOf('GEMINI_BLOCKED') !== -1) return 'Gemini could not analyze this image. Manual entry remains available.';
   return 'AI could not read this receipt. Manual entry remains available.';
 }
