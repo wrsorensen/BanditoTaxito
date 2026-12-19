@@ -8,11 +8,12 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.6';
+const API_VERSION = 'api-v1.4.7';
 
 const RECEIPT_AI = {
-  defaultModel: 'gemini-3.6-flash',
-  fallbackModel: 'gemini-3.8-flash',
+  // 12/19: 3.6/3.8 flash were hanging or 503 'high demand' for this key; 3.5 + lite are the fallbacks.
+  defaultModel: 'gemini-3.5-flash',
+  fallbackModels: ['gemini-3.1-flash-lite', 'gemini-3.6-flash'],
   draftMinutes: 10,
   maxImageBytes: 6 * 1024 * 1024,
   maxImageCount: 4,
@@ -1136,9 +1137,7 @@ async function callGeminiReceiptDraft(env, filePayloads) {
 
   const requestBody = JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'low' } } });
   // Slow or 5xx: try the newer model next, then the configured one again.
-  const attempts = [model];
-  if (RECEIPT_AI.fallbackModel !== model) attempts.push(RECEIPT_AI.fallbackModel);
-  attempts.push(model);
+  const attempts = [model].concat(RECEIPT_AI.fallbackModels.filter((m) => m !== model));
   const trace = [];
   // Whole AI read must finish inside ~75s so the page (90s) always gets an answer.
   const started = Date.now();
@@ -1155,7 +1154,7 @@ async function callGeminiReceiptDraft(env, filePayloads) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: requestBody,
-        signal: AbortSignal.timeout(Math.min(30000, left))
+        signal: AbortSignal.timeout(Math.min(i === 0 ? 30000 : 20000, left))
       });
       text = await res.text();
     } catch (err) {
@@ -1246,11 +1245,10 @@ async function adminAiPing(env) {
   out.checks = await Promise.all([
     run('bad model name (should 404 fast)', base + '/no-such-model-xyz:generateContent', post(say())),
     run('flash models with generateContent', base + '?pageSize=200', null, flashNames),
-    run('3.6-flash thinking low', base + '/gemini-3.6-flash:generateContent', post(say({ generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } }))),
-    run('3.6-flash plain', base + '/gemini-3.6-flash:generateContent', post(say())),
-    run('3.8-flash plain', base + '/gemini-3.8-flash:generateContent', post(say())),
-    run('2.5-flash plain', base + '/gemini-2.5-flash:generateContent', post(say())),
-    run('3.6-flash key in URL', base + '/gemini-3.6-flash:generateContent?key=' + encodeURIComponent(apiKey), { method: 'POST', body: say(), headers: { 'Content-Type': 'application/json' } })
+    run('3.5-flash', base + '/gemini-3.5-flash:generateContent', post(say({ generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } }))),
+    run('3.5-flash-lite', base + '/gemini-3.5-flash-lite:generateContent', post(say())),
+    run('3.1-flash-lite', base + '/gemini-3.1-flash-lite:generateContent', post(say({ generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } }))),
+    run('flash-latest', base + '/gemini-flash-latest:generateContent', post(say()))
   ]);
   return out;
 }
