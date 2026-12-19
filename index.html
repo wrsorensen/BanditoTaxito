@@ -3136,7 +3136,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.8.0';
+    const UI_VERSION = 'v1.8.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -6483,6 +6483,10 @@
       const normalized = mode === 'manual' ? 'manual' : 'ai';
       localStorage.setItem(RECEIPT_MODE_KEY, normalized);
       applyReceiptMode(normalized, true);
+      // Photos already picked in Manual: read them now instead of making the user pick again.
+      if (normalized === 'ai' && !receiptAiRequestId && !receiptAiDraftData && getReceiptImageFiles(document.getElementById('receiptFile')).length) {
+        generateReceiptAiDraft();
+      }
     }
 
     function applyReceiptMode(mode, fromUser) {
@@ -6529,8 +6533,9 @@
       } else {
         panel.textContent = mode === 'ai'
           ? receiptFileCountLabel(imageFiles.length, 'photo') + ' selected. Starting AI draft...'
-          : receiptFileCountLabel(files.length) + ' attached for manual receipt entry.';
+          : receiptFileCountLabel(files.length) + ' attached. Manual mode is on: tap AI Capture to have AI read it.';
         if (mode === 'ai') generateReceiptAiDraft();
+        else toast('Manual mode is on. Tap AI Capture to have AI read the receipt.');
       }
     }
 
@@ -6560,6 +6565,7 @@
 
       resetReceiptAiState(false);
       setReceiptAiBusy(true, 'Preparing receipt photos...');
+      toast('Reading receipt...');
       prepareReceiptAiFiles(imageFiles, function(filePayloads) {
         if (!filePayloads.length) {
           showReceiptAiFailure('Could not prepare these photos. You can still enter the receipt manually.');
@@ -6576,9 +6582,15 @@
         const requestId = makeReceiptAiRequestId();
         receiptAiRequestId = requestId;
         setReceiptAiBusy(true, 'Reading receipt proof... This may take several seconds.');
-        postLongRunningToGas('analyzeReceipt', {
+        apiFetch('POST', 'analyzeReceipt', {
           requestId: requestId,
           files: filePayloads
+        }, 90000).catch(function(err) {
+          console.error(err);
+          if (requestId !== receiptAiRequestId) return;
+          if (err && (err.needsSignIn || err.notInvited)) return;
+          // Stop waiting: the request never reached the AI, so polling would just time out.
+          showReceiptAiFailure('AI request failed (' + ((err && err.message) || 'unknown error') + '). Manual entry still works.');
         });
         pollReceiptAiDraft(requestId, 0);
       });
@@ -6586,7 +6598,10 @@
 
     function getReceiptImageFiles(input) {
       return getInputFiles(input).filter(function(file) {
-        return String(file.type || '').startsWith('image/');
+        const type = String(file.type || '').toLowerCase();
+        if (type.startsWith('image/')) return true;
+        // Some Android pickers hand over photos with no type: fall back to the file name.
+        return (!type || type === 'application/octet-stream') && /\.(jpe?g|png|webp|heic|heif)$/i.test(String(file.name || ''));
       });
     }
 
