@@ -2208,6 +2208,29 @@
     .add-item .ui-icon { width: 32px; height: 32px; color: var(--primary); }
     .add-item-work { grid-column: 1 / -1; flex-direction: row; gap: 12px; background: #f6e3dc; }
     @media (max-width: 350px) { .tab-btn { font-size: 10px; } .tab-btn .inline-svg { width: 22px; height: 22px; } .tab-add { flex-basis: 54px; width: 54px; height: 54px; } }
+    /* v1.8.3: big spinner while AI reads a receipt */
+    .mini-panel.ai-busy {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 16px;
+      border: 2px solid var(--primary);
+      background: var(--soft-primary);
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .mini-panel.ai-busy::before {
+      content: '';
+      flex: 0 0 36px;
+      width: 36px;
+      height: 36px;
+      border: 4px solid rgba(156, 47, 34, 0.2);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: btAiSpin 0.8s linear infinite;
+    }
+    @keyframes btAiSpin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
@@ -3136,7 +3159,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.8.2';
+    const UI_VERSION = 'v1.8.3';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4344,6 +4367,7 @@
       ok.textContent = opts.ok || 'OK';
       ok.classList.toggle('danger', !!opts.danger);
       document.getElementById('appConfirmCancel').textContent = opts.cancel || 'Cancel';
+      document.getElementById('appConfirmCancel').classList.toggle('hidden', !!opts.single);
       box.classList.remove('hidden');
       ok.focus();
       return new Promise(function(resolve) { appConfirmResolve = resolve; });
@@ -6654,7 +6678,7 @@
 
     function pollReceiptAiDraft(requestId, attempt) {
       if (requestId !== receiptAiRequestId) return;
-      if (attempt >= 40) {
+      if (attempt >= 45) {
         showReceiptAiFailure('AI reading timed out. Your photo and manual fields are still available.');
         return;
       }
@@ -6701,6 +6725,7 @@
         button.textContent = isBusy ? 'Reading Receipt...' : 'Generate AI Draft';
       }
       if (panel && message) panel.textContent = message;
+      if (panel) panel.classList.toggle('ai-busy', !!isBusy);
     }
 
     function showReceiptAiFailure(message) {
@@ -6710,7 +6735,7 @@
       setReceiptAiBusy(false, message);
       document.getElementById('receiptAiDraft').classList.add('hidden');
       document.getElementById('receiptAiDiscardButton').classList.add('hidden');
-      toast(message);
+      appConfirm({ title: "AI couldn't read this receipt", text: message, ok: 'OK', single: true });
     }
 
     function renderReceiptAiDraft(draft) {
