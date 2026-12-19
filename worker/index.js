@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.5';
+const API_VERSION = 'api-v1.4.6';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
@@ -1218,25 +1218,40 @@ function extractJsonText(text) {
 // Admin check: can the Worker reach Gemini at all? Text-only, no receipt data.
 async function adminAiPing(env) {
   const apiKey = clean(env.GEMINI_API_KEY);
-  const out = { ok: true, keyPresent: !!apiKey, keyLength: apiKey.length, checks: [] };
+  const out = { ok: true, version: API_VERSION, keyPresent: !!apiKey, keyLength: apiKey.length, checks: [] };
   if (!apiKey) return out;
   const base = 'https://generativelanguage.googleapis.com/v1beta/models';
   const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
-  const run = async (name, url, init) => {
+  const run = async (name, url, init, keep) => {
     const t0 = Date.now();
+    const row = { name };
     try {
-      const res = await fetch(url, Object.assign({ headers, signal: AbortSignal.timeout(20000) }, init || {}));
+      const res = await fetch(url, Object.assign({ headers, signal: AbortSignal.timeout(15000) }, init || {}));
       const text = await res.text();
-      out.checks.push({ name, status: res.status, seconds: Math.round((Date.now() - t0) / 100) / 10, body: text.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[KEY]').slice(0, 300) });
+      row.status = res.status;
+      row.body = keep ? keep(text) : text.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[KEY]').replace(/AQ\.[A-Za-z0-9_-]+/g, '[KEY]').replace(/\s+/g, ' ').slice(0, 160);
     } catch (err) {
-      out.checks.push({ name, error: ((err && err.name) || 'Error') + ': ' + String((err && err.message) || err).slice(0, 200), seconds: Math.round((Date.now() - t0) / 100) / 10 });
+      row.error = ((err && err.name) || 'Error') + ': ' + String((err && err.message) || err).slice(0, 120);
     }
+    row.seconds = Math.round((Date.now() - t0) / 100) / 10;
+    return row;
   };
-  await run('list models', base + '?pageSize=1');
-  const body = JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the word OK.' }] }], generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } });
-  for (const m of [RECEIPT_AI.defaultModel, RECEIPT_AI.fallbackModel]) {
-    await run('say OK ' + m, base + '/' + m + ':generateContent', { method: 'POST', body });
-  }
+  const flashNames = (text) => {
+    const body = parseJsonSafe(text, {});
+    return (body.models || []).filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1)
+      .map((m) => String(m.name || '').replace('models/', '')).filter((n) => n.indexOf('flash') !== -1).join(', ');
+  };
+  const say = (extra) => JSON.stringify(Object.assign({ contents: [{ parts: [{ text: 'Reply with the word OK.' }] }] }, extra || {}));
+  const post = (body) => ({ method: 'POST', body });
+  out.checks = await Promise.all([
+    run('bad model name (should 404 fast)', base + '/no-such-model-xyz:generateContent', post(say())),
+    run('flash models with generateContent', base + '?pageSize=200', null, flashNames),
+    run('3.6-flash thinking low', base + '/gemini-3.6-flash:generateContent', post(say({ generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'low' } } }))),
+    run('3.6-flash plain', base + '/gemini-3.6-flash:generateContent', post(say())),
+    run('3.8-flash plain', base + '/gemini-3.8-flash:generateContent', post(say())),
+    run('2.5-flash plain', base + '/gemini-2.5-flash:generateContent', post(say())),
+    run('3.6-flash key in URL', base + '/gemini-3.6-flash:generateContent?key=' + encodeURIComponent(apiKey), { method: 'POST', body: say(), headers: { 'Content-Type': 'application/json' } })
+  ]);
   return out;
 }
 
