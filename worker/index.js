@@ -8,10 +8,11 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.1';
+const API_VERSION = 'api-v1.4.2';
 
 const RECEIPT_AI = {
   defaultModel: 'gemini-3.6-flash',
+  fallbackModel: 'gemini-3.8-flash',
   draftMinutes: 10,
   maxImageBytes: 6 * 1024 * 1024,
   maxImageCount: 4,
@@ -1101,7 +1102,6 @@ async function callGeminiReceiptDraft(env, filePayloads) {
   if (!/^[a-zA-Z0-9._-]+$/.test(model)) model = RECEIPT_AI.defaultModel;
 
   const prepared = validateReceiptAiFiles(filePayloads);
-  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const prompt = [
     'Read the attached receipt or invoice image(s) or PDF(s) and return one JSON object only.',
     'The images may be multiple proofs for one purchase, such as a detailed invoice plus a credit-card receipt.',
@@ -1133,14 +1133,25 @@ async function callGeminiReceiptDraft(env, filePayloads) {
   const parts = prepared.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.base64 } }));
   parts.push({ text: prompt });
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 1600 } })
-  });
-  const text = await res.text();
+  const requestBody = JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 1600 } });
+  // Gemini 5xx (overloaded/internal) is often brief: retry once, then try the newer model once.
+  const attempts = [model, model];
+  if (RECEIPT_AI.fallbackModel !== model) attempts.push(RECEIPT_AI.fallbackModel);
+  let res, text;
+  for (let i = 0; i < attempts.length; i++) {
+    model = attempts[i];
+    if (i > 0) await new Promise((r) => setTimeout(r, 1500));
+    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: requestBody
+    });
+    text = await res.text();
+    if (res.status >= 200 && res.status < 300) break;
+    logAiFailure('HTTP_' + res.status + ' attempt=' + (i + 1), model, text);
+    if (res.status < 500) break;
+  }
   if (res.status < 200 || res.status >= 300) {
-    logAiFailure('HTTP_' + res.status, model, text);
     throw new Error('GEMINI_HTTP_' + res.status);
   }
   const body = parseJsonSafe(text, null);
@@ -1285,7 +1296,7 @@ function safeReceiptAiError(err) {
   if (m.indexOf('GEMINI_HTTP_403') !== -1) return 'Gemini API access was denied. Check the API key and project permissions.';
   if (m.indexOf('GEMINI_HTTP_404') !== -1) return 'The configured Gemini model is unavailable. Check GEMINI_RECEIPT_MODEL.';
   if (m.indexOf('GEMINI_HTTP_429') !== -1) return 'Gemini free-tier limit reached. Try again later or enter the receipt manually.';
-  if (m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is temporarily unavailable. Try again or enter the receipt manually.';
+  if (m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is temporarily unavailable (' + m.replace(/^.*GEMINI_HTTP_(\d+).*$/, 'HTTP $1') + '). Try again or enter the receipt manually.';
   if (m.indexOf('GEMINI_BAD_JSON') !== -1) return 'Gemini returned an unreadable draft response. Retry once or enter the receipt manually.';
   if (m.indexOf('GEMINI_BAD_RESPONSE') !== -1) return 'Gemini returned an incomplete response. Retry once or enter the receipt manually.';
   if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'AI reading supports JPG, PNG, and WebP photos and PDFs.';
