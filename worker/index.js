@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.8';
+const API_VERSION = 'api-v1.4.9';
 
 const RECEIPT_AI = {
   // 12/19 admin check: full flash models hung or 503 'high demand'; lite models answered in 1-5s.
@@ -69,6 +69,19 @@ const EXPORT_TABLES = ['work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 
 const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback', 'audit_log', 'active_sessions'];
 const BACKUP_KEEP_DAYS = 90;
 
+// api-v1.4.9: GET may only run actions that change nothing. Everything else must be a same-origin POST,
+// so a crafted link (or another site) can't make a signed-in user's browser change data.
+const GET_ACTIONS = new Set([
+  'ping', 'whoami',
+  'initialData', 'getInitialData',
+  'weeklyReview', 'getWeeklyReview',
+  'logbook', 'getLogbook',
+  'taxSummary', 'getTaxSummary',
+  'reportData', 'getReportData',
+  'calendarRange', 'getActiveSessions', 'getReceiptDraft',
+  'adminListUsers'
+]);
+
 class ApiError extends Error {
   constructor(message, status, code) {
     super(message);
@@ -85,6 +98,10 @@ export default {
     }
 
     try {
+      // Every write must come from this site's own pages (copied from PV Dogleg's sameOrigin()).
+      if (request.method !== 'GET' && !sameOrigin(request, url)) {
+        throw new ApiError('Request blocked (wrong origin). Reload the app and try again.', 403, 'BAD_ORIGIN');
+      }
       const user = await requireUser(request, env, url);
 
       // The app sends people here to sign in; Access shows the login page first.
@@ -106,6 +123,7 @@ export default {
         action = body.action || action;
         payload = body.payload !== undefined ? body.payload : {};
       } else if (request.method === 'GET') {
+        if (!GET_ACTIONS.has(clean(action))) throw new ApiError('This action needs a POST from the app.', 405, 'GET_NOT_ALLOWED');
         const raw = url.searchParams.get('payload');
         payload = raw ? parseJsonSafe(raw, {}) : {};
         // Plain query params (like ?limit=50 or ?requestId=...) also count, as in Code.gs.
@@ -172,6 +190,13 @@ async function requireUser(request, env, url) {
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(stamp, row.id).run();
   }
   return { id: row.id, email: row.email, isAdmin: row.role === 'admin' };
+}
+
+// Accept the real origin, or a missing/"null" Origin when the browser itself says the request is same-origin.
+function sameOrigin(request, url) {
+  const origin = request.headers.get('Origin');
+  if (origin === url.origin) return true;
+  return (!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin';
 }
 
 async function verifyAccessJwt(token, env) {

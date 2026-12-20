@@ -3159,7 +3159,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.8.3';
+    const UI_VERSION = 'v1.8.4';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3304,6 +3304,9 @@
               const inviteErr = new Error(body.message || 'Not on the invite list');
               inviteErr.notInvited = true;
               throw inviteErr;
+            }
+            if (body && body.code === 'BAD_ORIGIN') {
+              throw new Error(body.message || 'Request blocked. Reload the app.');
             }
             if (body && body.code === 'NOT_ADMIN') {
               const adminErr = new Error(body.message || 'Admins only.');
@@ -4785,9 +4788,7 @@
         status: 'Complete'
       };
 
-      apiGet('updateLogbookEntry', {
-        payload: JSON.stringify({ type: 'mileage', id: resumeId, updates: updates, source: UI_VERSION + ' Mileage' })
-      }).then(function() {
+      postToGas('updateLogbookEntry', { type: 'mileage', id: resumeId, updates: updates, source: UI_VERSION + ' Mileage' }).then(function() {
         localStorage.removeItem(MILEAGE_SESSION_KEY);
         renderActiveMileageSession();
         toast('Trip finished. Nice work, Bandito.');
@@ -5975,9 +5976,7 @@
         if (endNow !== String(item.endTime || '').slice(0, 16)) updates.endTime = endNow;
       }
       setLogbookControlBusy(true);
-      apiGet('updateLogbookEntry', {
-        payload: JSON.stringify({ type: item.type, id: item.id, updates: updates, source: UI_VERSION + ' Logbook' })
-      }).then(function() {
+      postToGas('updateLogbookEntry', { type: item.type, id: item.id, updates: updates, source: UI_VERSION + ' Logbook' }).then(function() {
         finishLogbookMutation('Record updated.');
       }).catch(function(err) {
         setLogbookControlBusy(false);
@@ -5995,9 +5994,7 @@
       const item = selectedLogbookEntry;
       if (!item) return;
       setLogbookControlBusy(true);
-      apiGet('softDeleteLogbookEntry', {
-        payload: JSON.stringify({ type: item.type, id: item.id, reason: 'Deleted from Logbook', source: UI_VERSION + ' Logbook' })
-      }).then(function() {
+      postToGas('softDeleteLogbookEntry', { type: item.type, id: item.id, reason: 'Deleted from Logbook', source: UI_VERSION + ' Logbook' }).then(function() {
         finishLogbookMutation('Record hidden. It remains recoverable.');
       }).catch(function(err) {
         setLogbookControlBusy(false);
