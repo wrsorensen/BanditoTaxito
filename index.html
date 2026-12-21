@@ -2389,6 +2389,35 @@
     .odo-cam.busy { opacity: 0.55; pointer-events: none; }
     .odo-cam.busy svg { animation: odoPulse 1s ease-in-out infinite; }
     @keyframes odoPulse { 50% { transform: scale(0.8); } }
+
+    /* v1.15.0: Year-end documents (tax-year checklist, What changed, new-year prompt, Home status line) */
+    .ye-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 2px; }
+    .ye-head-row select { width: auto; min-width: 110px; margin: 0; }
+    .ye-progress { font-size: 14px; font-weight: 900; color: var(--primary-dark); }
+    .ye-bar { height: 6px; margin: 6px 0 4px; border-radius: 999px; background: rgba(212, 179, 125, 0.35); overflow: hidden; }
+    .ye-bar i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 999px; transition: width 0.25s; }
+    .ye-block-title { margin: 16px 0 4px; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .ye-item { padding: 12px 0; border-bottom: 1px solid rgba(212, 179, 125, 0.45); }
+    .ye-item:last-child { border-bottom: 0; }
+    .ye-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .ye-item-title { font-size: 15px; font-weight: 900; color: var(--ink); }
+    .ye-item-help { margin-top: 2px; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.35; }
+    .ye-item.is-done .ye-item-title::after { content: ' \2713'; color: #2f7a3b; }
+    .ye-item.is-none .ye-item-title { color: var(--muted); text-decoration: line-through; }
+    .ye-go { flex: 0 0 auto; min-height: 40px; margin: 0; padding: 0 14px; font-size: 13px; }
+    .mode-toggle.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 0; }
+    .mode-toggle.two-small { margin: 6px 0 0; max-width: 200px; }
+    .mode-toggle.three button:first-child.active { background: #e6d8bd; color: var(--ink); box-shadow: none; }
+    .ye-odo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .ye-odo label { margin: 0 0 4px; font-size: 12px; }
+    .ye-q { padding: 10px 0; border-bottom: 1px solid rgba(212, 179, 125, 0.45); }
+    .ye-q-text { font-size: 14px; font-weight: 800; color: var(--ink); line-height: 1.3; }
+    .ye-changes-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; font-size: 14px; font-weight: 800; color: var(--ink); }
+    .ye-link { min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 900; text-decoration: underline; cursor: pointer; }
+    .ye-stop { display: block; margin: 14px auto 0; }
+    .ye-prompt-actions { display: grid; gap: 8px; }
+    .ye-prompt-actions .btn { width: 100%; margin: 0; }
+    .ye-prompt-actions .ye-link { justify-self: center; }
   </style>
 </head>
 <body>
@@ -2427,6 +2456,11 @@
         <span class="slim-banner-text"><strong>Trip</strong> &middot; <span id="activeMileageText"></span></span>
         <button class="slim-banner-btn" type="button" onclick="showView('mileageView')">Finish Trip</button>
         <button class="slim-banner-clear" type="button" onclick="clearActiveMileageSession()" aria-label="Clear mileage trip">&times;</button>
+      </div>
+
+      <div id="yearEndCard" class="slim-banner hidden">
+        <span class="slim-banner-text"><strong>Tax docs <span id="yearEndCardYear"></span></strong> &middot; <span id="yearEndCardText"></span></span>
+        <button class="slim-banner-btn" type="button" onclick="openYearEnd()">Open</button>
       </div>
 
       <div class="dashboard-modules" id="dashboardModules">
@@ -3019,6 +3053,28 @@
       </div>
     </section>
 
+    <section id="docsView" class="card hidden">
+      <div class="section-head">
+        <h2 class="section-title">Year-end documents</h2>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
+      </div>
+      <div class="ye-head-row">
+        <span class="ye-progress" id="yeProgress">0 of 6 done</span>
+        <select id="yeYear" aria-label="Tax year" onchange="renderYearEnd()"></select>
+      </div>
+      <div class="ye-bar"><i id="yeBar"></i></div>
+      <p class="tiny">Snap a photo of each form and Bandito fills in the numbers. The photo is never saved. Cover your SSN first.</p>
+
+      <div class="ye-block-title">1. What changed this year?</div>
+      <div id="yeChanges"></div>
+
+      <div class="ye-block-title">2. Gather your forms</div>
+      <div id="yeDocs"></div>
+
+      <button class="ye-link ye-stop" type="button" id="yeStopBtn" onclick="toggleYearEndReminders()">Stop reminding me</button>
+      <p class="tiny">Info to hand your tax preparer, not tax advice.</p>
+    </section>
+
     <section id="reportView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Reports</h2>
@@ -3137,6 +3193,11 @@
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('taxProfile')">
               <span class="settings-menu-icon"><span class="ui-icon icon-tax" aria-hidden="true"></span></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Tax profile</span><span class="settings-menu-meta" id="settingsTaxProfileMeta">Filing status, state, set-aside %</span></span>
+              <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button class="settings-menu-btn" type="button" onclick="closeSettings(); openYearEnd();">
+              <span class="settings-menu-icon"><span class="ui-icon icon-reports" aria-hidden="true"></span></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title">Year-end documents</span><span class="settings-menu-meta" id="settingsYearEndMeta">1099s, W-2, what changed this year</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
           </div>
@@ -3370,6 +3431,18 @@
     </div>
   </div>
 
+  <div id="yearEndPrompt" class="app-confirm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="yearEndPromptTitle">
+    <div class="app-confirm-sheet">
+      <h2 class="app-confirm-title" id="yearEndPromptTitle">Upload last year's forms</h2>
+      <p class="app-confirm-text" id="yearEndPromptText">1099s and W-2s arrive in January. Snap a photo of each and Bandito fills in the numbers. Photos are never saved.</p>
+      <div class="ye-prompt-actions">
+        <button class="btn" type="button" onclick="yearEndPromptAnswer('now')">Upload now</button>
+        <button class="btn secondary" type="button" onclick="yearEndPromptAnswer('later')">Remind me later</button>
+        <button class="ye-link" type="button" onclick="yearEndPromptAnswer('skip')">I don't have them, skip</button>
+      </div>
+    </div>
+  </div>
+
   <div id="appConfirm" class="app-confirm-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmText">
     <div class="app-confirm-sheet">
       <h2 class="app-confirm-title" id="appConfirmTitle">Are you sure?</h2>
@@ -3529,7 +3602,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.14.0';
+    const UI_VERSION = 'v1.15.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3623,6 +3696,8 @@
           renderWeeklyReview(appState.weeklyReview || {});
           refreshCalendarWeek();
           initShareAndTips(appState.shareTag);
+          renderYearEndBanner();
+          maybeShowYearEndPrompt();
         })
         .catch(function(err) {
           backendOkay = false;
@@ -3953,6 +4028,7 @@
       if (overlay) overlay.classList.add('hidden');
       document.body.classList.remove('modal-open');
       if (wasOpen && fromBack !== true) dropAppLayer();
+      if (yearEndPending && (yearEndPending.key === 'w2' || yearEndPending.key === 'w4')) yearEndPending = null;
     }
 
     function closeSettingsFromBackdrop(event) {
@@ -4516,7 +4592,9 @@
     function syncViewStack(id) {
       const isTab = TAB_VIEWS.indexOf(id) >= 0;
       const tabPart = viewStack.filter(function(v) { return TAB_VIEWS.indexOf(v) >= 0; }).slice(0, 1);
-      const target = id === 'homeView' ? [] : (isTab ? [id] : tabPart.concat(id));
+      // v1.15.0: a form opened from Year-end documents keeps that screen under it, so Back returns there.
+      const fromDocs = viewStack[viewStack.length - 1] === 'docsView' && FORM_VIEWS.indexOf(id) >= 0;
+      const target = id === 'homeView' ? [] : (isTab ? [id] : (fromDocs ? viewStack.concat(id) : tabPart.concat(id)));
       const diff = target.length - viewStack.length;
       for (let i = 0; i < diff; i++) pushAppLayer(id);
       for (let i = 0; i < -diff; i++) dropAppLayer();
@@ -4595,7 +4673,7 @@
 
     function showView(id, options) {
       options = options || {};
-      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView'];
+      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView', 'docsView'];
       if (!options.keepCalendarDay) closeCalendarDay(options.fromBack === true);
       if (id !== 'reportView') closeReportScreen(options.fromBack === true);
       views.forEach(function(viewId) {
@@ -4613,6 +4691,8 @@
       if (id === 'taxPaymentView') prepTaxPaymentForm();
       if (id === 'calendarView') renderCalendarMonth();
       if (id === 'homeView') refreshCalendarWeek();
+      if (id === 'docsView') renderYearEnd();
+      if (['docsView', 'incomeView', 'taxPaymentView'].indexOf(id) < 0) yearEndPending = null;
       if (id === 'startWorkView') applyWorkEntryMode(getWorkEntryMode());
       if (id === 'endWorkView') {
         const nd = document.getElementById('normalDayHours');
@@ -4953,6 +5033,7 @@
       appLayerDepth = Math.max(0, appLayerDepth - 1);
       const confirmBox = document.getElementById('appConfirm');
       if (confirmBox && !confirmBox.classList.contains('hidden')) { pushAppLayer('confirm-guard'); appConfirmAnswer(false); return; }
+      if (yearEndPromptOpen()) { yearEndPromptAnswer('later', true); return; }
       if (addSheetOpen()) { closeAddSheet(true); return; }
       const logbookControls = document.getElementById('logbookControls');
       if (logbookControls && !logbookControls.classList.contains('hidden')) { closeLogbookControls(true); return; }
@@ -5521,7 +5602,7 @@
       };
       submitOrQueue('income', payload, 'Income saved.');
       clearIncomeForm();
-      showView('homeView');
+      showView(yearEndAfterSave(['nec', 'k']) ? 'docsView' : 'homeView');
     }
 
     function taxProfileState() {
@@ -5568,7 +5649,7 @@
       };
       submitOrQueue('taxPayment', payload, 'Tax payment saved.');
       clearTaxPaymentForm();
-      showView('homeView');
+      showView(yearEndAfterSave(['est']) ? 'docsView' : 'homeView');
     }
 
     function clearIncomeForm() {
@@ -5623,6 +5704,7 @@
         updateSettingsSummaries();
         showSettingsPanel('home');
         toast('Tax profile saved.');
+        if (yearEndAfterSave(['w2', 'w4'])) { closeSettings(); renderYearEnd(); }
       }).catch(function(err) {
         toast('Not saved: ' + ((err && err.message) || 'try again.'));
       }).then(function() {
@@ -5789,6 +5871,7 @@
           }
           setInputValue(id, res.reading);
           if (id.indexOf('logbookEdit') === 0) updateLogbookEditMiles();
+          if (id.indexOf('yeOdo') === 0) saveYearEndOdo();
           toast('Odometer ' + res.reading + ' filled in. Check it.' + (res.confidence && res.confidence < 70 ? ' Low confidence.' : ''));
         }).catch(function(err) {
           aiErrorPopup('Could not read the odometer', err, 'Try again, or type it in.');
@@ -5796,6 +5879,324 @@
           if (btn) btn.classList.remove('busy');
         });
       });
+    }
+
+    /* ---------- v1.15.0: Year-end documents ---------- */
+    // One checklist per tax year, saved as statuses only (settings key yearEnd). Nothing here blocks the app:
+    // after Jan 1 a soft prompt offers Upload now / Remind me later / Skip, and Home shows "Tax docs 2026 · 2 of 6".
+    const YE_DOCS = [
+      { key: 'nec', title: '1099-NEC / 1099-MISC', help: 'From each company that paid you $600 or more as a contractor.', go: 'Upload', open: 'income' },
+      { key: 'k', title: '1099-K', help: 'From payment apps or card processors (Venmo, PayPal, Square), if you got one.', go: 'Upload', open: 'income' },
+      { key: 'w2', title: 'W-2', help: 'Only if you also had a regular paycheck job.', go: 'Upload', open: 'profile' },
+      { key: 'w4', title: 'W-4', help: 'Your current W-4 from that job (how much they withhold).', go: 'Upload', open: 'profile' },
+      { key: 'est', title: 'Estimated tax payments', help: 'Confirmations for quarterly payments you made (IRS Direct Pay, EFTPS).', go: 'Add', open: 'taxpay' },
+      { key: 'odo', title: 'Year-end odometer', help: 'Work vehicle readings at the start and end of the year. Your tax preparer asks for total miles.', go: '', open: 'odo' }
+    ];
+    const YE_CHANGES = [
+      { key: 'filing', text: 'Filing status changed? (married, divorced, widowed)' },
+      { key: 'moved', text: 'Moved, or lived in another state part of the year?' },
+      { key: 'dependents', text: 'Kids or dependents changed? (new baby, one aged out, custody)' },
+      { key: 'vehicle', text: 'Bought, sold or switched a work vehicle?' },
+      { key: 'homeOffice', text: 'Started using part of your home only for work?' },
+      { key: 'payers', text: 'New companies or clients paid you?' },
+      { key: 'equipment', text: 'Bought big tools or equipment (about $2,500 or more)?' }
+    ];
+    const YE_PROMPTED_KEY = 'bt_ye_prompted';
+    let yearEndPending = null;
+    let yeEditingChanges = false;
+
+    function yeAll() {
+      let all = {};
+      try { all = JSON.parse((appState.settings && appState.settings.yearEnd) || '{}') || {}; } catch (e) { all = {}; }
+      return (all && typeof all === 'object') ? all : {};
+    }
+    function yeGet(year) {
+      const d = yeAll()[year] || {};
+      return { docs: d.docs || {}, changes: d.changes || {}, note: d.note || '', changesDone: !!d.changesDone, prompt: d.prompt || '',
+        odoStart: d.odoStart === undefined ? '' : d.odoStart, odoEnd: d.odoEnd === undefined ? '' : d.odoEnd };
+    }
+    function yeSeason() { return new Date().getMonth() <= 3; }   // Jan 1 to Apr 30: gathering last year's forms
+    function yeDefaultYear() { const y = new Date().getFullYear(); return yeSeason() ? y - 1 : y; }
+    function yeCount(d) {
+      const live = YE_DOCS.filter(function(x) { return d.docs[x.key] !== 'none'; });
+      const done = live.filter(function(x) { return d.docs[x.key] === 'done'; }).length;
+      return { done: done, total: live.length, complete: done >= live.length };
+    }
+    function yeHasProgress(d) {
+      return d.changesDone || Object.keys(d.docs).some(function(k) { return d.docs[k]; });
+    }
+
+    // Save locally first (screen updates at once), then on the server. On failure the server copy wins.
+    function yeSave(year, patch) {
+      const all = yeAll();
+      const cur = all[year] || {};
+      const next = Object.assign({}, cur);
+      if (patch.docs) next.docs = Object.assign({}, cur.docs || {}, patch.docs);
+      if (patch.changes) next.changes = Object.assign({}, cur.changes || {}, patch.changes);
+      ['note', 'changesDone', 'prompt', 'odoStart', 'odoEnd'].forEach(function(k) { if (k in patch) next[k] = patch[k]; });
+      all[year] = next;
+      const before = appState.settings ? appState.settings.yearEnd : undefined;
+      appState.settings = Object.assign({}, appState.settings || {}, { yearEnd: JSON.stringify(all) });
+      yeRefreshAll();
+      return postToGas('saveYearEnd', Object.assign({ year: year }, patch)).then(function(res) {
+        if (res && res.settings) appState.settings = res.settings;
+        yeRefreshAll();
+      }).catch(function(err) {
+        appState.settings = Object.assign({}, appState.settings || {}, { yearEnd: before });
+        yeRefreshAll();
+        toast('Not saved: ' + ((err && err.message) || 'check your connection.'));
+      });
+    }
+    function yeRefreshAll() {
+      // Next tick, so a tap that moved focus to another box has landed before we check.
+      setTimeout(yeRefreshNow, 0);
+    }
+    function yeRefreshNow() {
+      if (currentViewId === 'docsView') {
+        // Don't redraw under someone typing (it would close the keyboard); just update the count.
+        const a = document.activeElement;
+        if (a && a.matches && a.matches('#docsView input, #docsView textarea')) yeRenderHeader(yeYear());
+        else renderYearEnd();
+      }
+      renderYearEndBanner();
+    }
+    function yeRenderHeader(year) {
+      const c = yeCount(yeGet(year));
+      setText('yeProgress', c.done + ' of ' + c.total + ' done');
+      const bar = document.getElementById('yeBar');
+      if (bar) bar.style.width = (c.total ? Math.round(100 * c.done / c.total) : 100) + '%';
+    }
+
+    function openYearEnd(year) {
+      const sel = document.getElementById('yeYear');
+      yeFillYears();
+      if (sel && year) sel.value = String(year);
+      showView('docsView');
+    }
+    function yeFillYears() {
+      const sel = document.getElementById('yeYear');
+      if (!sel || sel.options.length) return;
+      const y = new Date().getFullYear();
+      [y, y - 1, y - 2].forEach(function(n) { sel.add(new Option('Tax year ' + n, String(n))); });
+      sel.value = String(yeDefaultYear());
+    }
+    function yeYear() { yeFillYears(); return Number(val('yeYear')) || yeDefaultYear(); }
+
+    function yeSeg(name, options, current, handler) {
+      return '<div class="mode-toggle ' + (options.length === 3 ? 'three' : 'two-small') + '" role="group" aria-label="' + escapeHtml(name) + '">' +
+        options.map(function(o) {
+          const on = o.value === current;
+          return '<button type="button" class="' + (on ? 'active' : '') + '" aria-pressed="' + on + '" onclick="' + handler + '(\'' + o.value + '\')">' + escapeHtml(o.label) + '</button>';
+        }).join('') + '</div>';
+    }
+
+    let yeRenderedYear = 0;
+    function renderYearEnd() {
+      const year = yeYear();
+      const d = yeGet(year);
+      // Odometer boxes: keep what is typed on screen when the list redraws after another save.
+      if (yeRenderedYear === year) {
+        ['odoStart', 'odoEnd'].forEach(function(k) {
+          const el = document.getElementById(k === 'odoStart' ? 'yeOdoStart' : 'yeOdoEnd');
+          if (el) d[k] = el.value;
+        });
+      }
+      yeRenderedYear = year;
+      yeRenderHeader(year);
+
+      const ch = document.getElementById('yeChanges');
+      if (ch) {
+        if (d.changesDone && !yeEditingChanges) {
+          const yes = YE_CHANGES.filter(function(q) { return d.changes[q.key] === 'yes'; }).length;
+          ch.innerHTML = '<div class="ye-changes-summary"><span>Answered &middot; ' + (yes ? yes + ' change' + (yes === 1 ? '' : 's') : 'no changes') + '</span>' +
+            '<button class="ye-link" type="button" onclick="yeEditChanges(true)">Edit</button></div>';
+        } else {
+          ch.innerHTML = YE_CHANGES.map(function(q) {
+            return '<div class="ye-q"><div class="ye-q-text">' + escapeHtml(q.text) + '</div>' +
+              yeSeg(q.text, [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }], d.changes[q.key] || '', "yeAnswer.bind(null,'" + q.key + "')") + '</div>';
+          }).join('') +
+            '<label for="yeNote">Anything else your tax preparer should know?</label>' +
+            '<textarea id="yeNote" maxlength="500" placeholder="Optional">' + escapeHtml(d.note) + '</textarea>' +
+            '<div class="actions"><button class="btn" type="button" onclick="yeFinishChanges()">Done</button></div>';
+        }
+      }
+
+      const list = document.getElementById('yeDocs');
+      if (list) {
+        list.innerHTML = YE_DOCS.map(function(x) {
+          const st = d.docs[x.key] || '';
+          let html = '<div class="ye-item' + (st === 'done' ? ' is-done' : (st === 'none' ? ' is-none' : '')) + '">' +
+            '<div class="ye-item-top"><div><div class="ye-item-title">' + escapeHtml(x.title) + '</div><div class="ye-item-help">' + escapeHtml(x.help) + '</div></div>' +
+            (x.go && st !== 'none' ? '<button class="btn secondary ye-go" type="button" onclick="yeGo(\'' + x.key + '\')">' + x.go + '</button>' : '') + '</div>';
+          if (x.open === 'odo' && st !== 'none') {
+            html += '<div class="ye-odo">' +
+              '<div><label for="yeOdoStart">Jan 1, ' + year + '</label><div class="odo-wrap"><input id="yeOdoStart" inputmode="numeric" placeholder="Miles" value="' + escapeHtml(String(d.odoStart)) + '" onchange="saveYearEndOdo()">' +
+              '<button class="odo-cam" id="yeOdoStartCam" type="button" onclick="pickOdometerPhoto(\'yeOdoStart\')" aria-label="Read odometer from a photo">' + YE_CAM_SVG + '</button></div></div>' +
+              '<div><label for="yeOdoEnd">Dec 31, ' + year + '</label><div class="odo-wrap"><input id="yeOdoEnd" inputmode="numeric" placeholder="Miles" value="' + escapeHtml(String(d.odoEnd)) + '" onchange="saveYearEndOdo()">' +
+              '<button class="odo-cam" id="yeOdoEndCam" type="button" onclick="pickOdometerPhoto(\'yeOdoEnd\')" aria-label="Read odometer from a photo">' + YE_CAM_SVG + '</button></div></div></div>';
+          }
+          html += yeSeg(x.title, [{ value: '', label: 'Still need' }, { value: 'done', label: 'Got it' }, { value: 'none', label: "Don't have" }], st, "yeSetDoc.bind(null,'" + x.key + "')");
+          return html + '</div>';
+        }).join('');
+      }
+      const stop = document.getElementById('yeStopBtn');
+      if (stop) stop.textContent = d.prompt === 'skip' ? 'Turn reminders back on for ' + year : 'Stop reminding me about ' + year;
+    }
+    const YE_CAM_SVG = '<svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>';
+
+    function yeAnswer(key, value) {
+      const year = yeYear();
+      const cur = yeGet(year).changes[key] || '';
+      const noteEl = document.getElementById('yeNote');
+      const patch = { changes: {} };
+      patch.changes[key] = cur === value ? '' : value;
+      if (noteEl) patch.note = noteEl.value;
+      yeSave(year, patch);
+    }
+    function yeEditChanges(on) { yeEditingChanges = !!on; renderYearEnd(); }
+    function yeFinishChanges() {
+      const year = yeYear();
+      const noteEl = document.getElementById('yeNote');
+      yeEditingChanges = false;
+      const d = yeGet(year);
+      yeSave(year, { changesDone: true, note: noteEl ? noteEl.value : d.note }).then(function() {
+        if (yeGet(year).changes.filing === 'yes' || yeGet(year).changes.moved === 'yes') {
+          appConfirm({ title: 'Update your tax profile?', text: 'Filing status or state changed. Update them in your tax profile so estimates stay right.', ok: 'Open tax profile', cancel: 'Later' }).then(function(yes) {
+            if (yes) { openSettings(); showSettingsPanel('taxProfile'); }
+          });
+        }
+      });
+    }
+    function yeSetDoc(key, value) {
+      const year = yeYear();
+      const patch = { docs: {} };
+      patch.docs[key] = value;
+      yeSave(year, patch);
+    }
+
+    // Opens the form that reads this document. When it is saved, the item is marked "Got it" and the user comes back here.
+    function yeGo(key) {
+      const x = YE_DOCS.filter(function(d) { return d.key === key; })[0];
+      if (!x) return;
+      const year = yeYear();
+      if (x.open === 'income') {
+        showView('incomeView');
+        yearEndPending = { year: year, key: key };
+        const input = document.getElementById('incomeDocFile');
+        if (input) { input.value = ''; input.click(); }
+      } else if (x.open === 'profile') {
+        openSettings();
+        showSettingsPanel('taxProfile');
+        yearEndPending = { year: year, key: key };
+        const input = document.getElementById('taxFormFile');
+        if (input) { input.value = ''; input.click(); }
+      } else if (x.open === 'taxpay') {
+        showView('taxPaymentView');
+        yearEndPending = { year: year, key: key };
+        const ys = document.getElementById('taxPayYear');
+        if (ys && [].some.call(ys.options, function(o) { return o.value === String(year); })) ys.value = String(year);
+      }
+    }
+    // Called by the Income / Tax payment / Tax profile saves. True if the save came from this screen.
+    function yearEndAfterSave(keys) {
+      const p = yearEndPending;
+      yearEndPending = null;
+      if (!p || keys.indexOf(p.key) < 0) return false;
+      const patch = { docs: {} };
+      patch.docs[p.key] = 'done';
+      const sel = document.getElementById('yeYear');
+      if (sel) sel.value = String(p.year);
+      yeSave(p.year, patch);
+      return true;
+    }
+
+    function saveYearEndOdo() {
+      const year = yeYear();
+      const a = String(val('yeOdoStart')).replace(/[^0-9.]/g, '');
+      const b = String(val('yeOdoEnd')).replace(/[^0-9.]/g, '');
+      const patch = { odoStart: a === '' ? '' : Math.round(Number(a)), odoEnd: b === '' ? '' : Math.round(Number(b)) };
+      if (patch.odoStart !== '' && patch.odoEnd !== '' && patch.odoEnd < patch.odoStart) { toast('Dec 31 reading is lower than Jan 1. Check it.'); return; }
+      if (patch.odoEnd !== '' && yeGet(year).docs.odo !== 'done') patch.docs = { odo: 'done' };
+      yeSave(year, patch);
+    }
+
+    function toggleYearEndReminders() {
+      const year = yeYear();
+      const skip = yeGet(year).prompt !== 'skip';
+      yeSave(year, { prompt: skip ? 'skip' : '' });
+      toast(skip ? 'No more reminders for ' + year + '. This screen stays in Settings.' : 'Reminders back on for ' + year + '.');
+    }
+
+    // Which year Home talks about: last year during Jan-Apr, otherwise any year that was started but not finished.
+    function yeBannerYear() {
+      const all = yeAll();
+      if (yeSeason()) return new Date().getFullYear() - 1;
+      const years = Object.keys(all).map(Number).sort().reverse();
+      for (let i = 0; i < years.length; i++) {
+        const d = yeGet(years[i]);
+        if (yeHasProgress(d) && !yeCount(d).complete && d.prompt !== 'skip') return years[i];
+      }
+      return 0;
+    }
+    function renderYearEndBanner() {
+      const card = document.getElementById('yearEndCard');
+      if (!card) return;
+      const year = yeBannerYear();
+      const d = year ? yeGet(year) : null;
+      const show = !!d && d.prompt !== 'skip' && !yeCount(d).complete;
+      card.classList.toggle('hidden', !show);
+      if (show) {
+        const c = yeCount(d);
+        setText('yearEndCardYear', String(year));
+        setText('yearEndCardText', c.done + ' of ' + c.total + ' done');
+      }
+      const meta = document.getElementById('settingsYearEndMeta');
+      if (meta) {
+        const dy = yeGet(yeDefaultYear());
+        const cy = yeCount(dy);
+        meta.textContent = yeHasProgress(dy) ? yeDefaultYear() + ': ' + cy.done + ' of ' + cy.total + ' done' : '1099s, W-2, what changed this year';
+      }
+    }
+
+    function yearEndPromptOpen() {
+      const el = document.getElementById('yearEndPrompt');
+      return !!el && !el.classList.contains('hidden');
+    }
+    // Shown on app open from Jan 1 to Apr 30 until last year's list is done or skipped.
+    // Add ?yearend=1 to the address to preview it any time of year.
+    function maybeShowYearEndPrompt() {
+      const force = /[?&]yearend=1\b/.test(location.search);
+      const year = new Date().getFullYear() - 1;
+      const d = yeGet(year);
+      if (!force) {
+        if (!yeSeason() || d.prompt === 'skip' || yeCount(d).complete) return;
+        try { if (sessionStorage.getItem(YE_PROMPTED_KEY)) return; } catch (e) {}
+      }
+      if (document.getElementById('notInvitedNotice') && !document.getElementById('notInvitedNotice').classList.contains('hidden')) return;
+      const el = document.getElementById('yearEndPrompt');
+      if (!el) return;
+      const c = yeCount(d);
+      setText('yearEndPromptTitle', yeHasProgress(d) ? 'Finish your ' + year + ' tax forms' : 'Upload your ' + year + ' tax forms');
+      setText('yearEndPromptText', (yeHasProgress(d) ? c.done + ' of ' + c.total + ' done. ' : '') +
+        '1099s and W-2s arrive in January. Snap a photo of each and Bandito fills in the numbers. Photos are never saved.');
+      el.dataset.year = String(year);
+      el.classList.remove('hidden');
+      pushAppLayer('yearEndPrompt');
+    }
+    function yearEndPromptAnswer(choice, fromBack) {
+      const el = document.getElementById('yearEndPrompt');
+      if (!el || el.classList.contains('hidden')) return;
+      const year = Number(el.dataset.year) || new Date().getFullYear() - 1;
+      el.classList.add('hidden');
+      if (fromBack !== true) dropAppLayer();
+      try { sessionStorage.setItem(YE_PROMPTED_KEY, '1'); } catch (e) {}
+      if (choice === 'now') { openYearEnd(year); return; }
+      if (choice === 'skip') {
+        yeSave(year, { prompt: 'skip' });
+        toast('Skipped. Find it any time in Settings, Year-end documents.');
+        return;
+      }
+      toast('Okay. Bandito will ask again next time you open the app.');
     }
 
     function taxProfileSummary() {

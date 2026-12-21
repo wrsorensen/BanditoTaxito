@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.9.0';
+const API_VERSION = 'api-v1.10.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -58,6 +58,15 @@ const TAX_PROFILE_KEYS = {
 // "Filled from W-2". Kept as one JSON settings value; no schema change.
 const TAX_FILLED_FROM_KEY = 'taxFilledFrom';
 const INCOME_DOC_TYPES = ['1099-NEC', '1099-K', '1099-MISC', 'Invoice', 'Pay stub', 'Other'];
+
+// api-v1.10.0: Year-end documents checklist + "What changed this year?" answers, per tax year.
+// One JSON settings value (no schema change). Holds only statuses, yes/no answers, a short note and
+// two odometer readings: never a document, SSN or bank number.
+const YEAR_END_KEY = 'yearEnd';
+const YEAR_END_DOCS = ['nec', 'k', 'w2', 'w4', 'est', 'odo'];
+const YEAR_END_DOC_STATUS = ['', 'done', 'none'];
+const YEAR_END_CHANGES = ['filing', 'moved', 'dependents', 'vehicle', 'homeOffice', 'payers', 'equipment'];
+const YEAR_END_ANSWERS = ['', 'yes', 'no'];
 
 // Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
 const LOGBOOK_TYPES = {
@@ -349,6 +358,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveIncome') return saveIncome(env, user, payload);
   if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
   if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
+  if (action === 'saveYearEnd') return saveYearEnd(env, user, payload);
   if (action === 'readTaxForm') return readTaxForm(env, user, payload);
   if (action === 'readIncomeDoc') return readIncomeDoc(env, user, payload);
   if (action === 'readOdometer') return readOdometer(env, user, payload);
@@ -972,6 +982,56 @@ async function saveTaxProfile(env, user, payload) {
   await env.DB.batch(stmts);
   await audit(env, user.id, 'SAVE_TAX_PROFILE', keys.join(','));
   return { ok: true, message: 'Tax profile saved.', settings: await getSettings(env, user) };
+}
+
+// Year-end: merge one tax year's changes into the yearEnd settings value. Only known keys are kept.
+async function saveYearEnd(env, user, payload) {
+  payload = payload || {};
+  const year = cleanTaxYear(payload.year);
+  if (!year) throw new ApiError('Pick a tax year.');
+  const s = await getSettings(env, user);
+  let all = {};
+  try { all = JSON.parse(s[YEAR_END_KEY] || '{}') || {}; } catch (e) { all = {}; }
+  if (typeof all !== 'object' || Array.isArray(all)) all = {};
+  const cur = (all[year] && typeof all[year] === 'object') ? all[year] : {};
+  const docs = (cur.docs && typeof cur.docs === 'object') ? cur.docs : {};
+  const changes = (cur.changes && typeof cur.changes === 'object') ? cur.changes : {};
+  const touched = [];
+  if (payload.docs && typeof payload.docs === 'object') {
+    YEAR_END_DOCS.forEach((k) => {
+      if (!(k in payload.docs)) return;
+      docs[k] = pickChoice(payload.docs[k], YEAR_END_DOC_STATUS, '');
+      touched.push('doc:' + k);
+    });
+  }
+  if (payload.changes && typeof payload.changes === 'object') {
+    YEAR_END_CHANGES.forEach((k) => {
+      if (!(k in payload.changes)) return;
+      changes[k] = pickChoice(payload.changes[k], YEAR_END_ANSWERS, '');
+      touched.push('change:' + k);
+    });
+  }
+  const next = { docs: docs, changes: changes };
+  next.note = 'note' in payload ? clean(payload.note).slice(0, 500) : clean(cur.note || '');
+  if ('note' in payload) touched.push('note');
+  next.changesDone = 'changesDone' in payload ? !!payload.changesDone : !!cur.changesDone;
+  next.prompt = 'prompt' in payload ? pickChoice(payload.prompt, ['', 'skip'], '') : pickChoice(cur.prompt, ['', 'skip'], '');
+  if ('prompt' in payload) touched.push('prompt');
+  ['odoStart', 'odoEnd'].forEach((k) => {
+    let v = k in payload ? toNumber(payload[k]) : (cur[k] === undefined ? '' : cur[k]);
+    if (v !== '' && (!(v >= 0) || v > 2000000)) throw new ApiError('Odometer must be a number up to 2,000,000.');
+    next[k] = v === '' ? '' : Math.round(v);
+    if (k in payload) touched.push(k);
+  });
+  all[year] = next;
+  // Keep the 6 most recent tax years.
+  Object.keys(all).map(Number).filter((y) => !(y > 0)).forEach((y) => delete all[y]);
+  Object.keys(all).sort().reverse().slice(6).forEach((y) => delete all[y]);
+  await env.DB.prepare('INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value')
+    .bind(user.id, YEAR_END_KEY, JSON.stringify(all), 'Year-end documents checklist (statuses only).').run();
+  await audit(env, user.id, 'SAVE_YEAR_END', year + ' ' + touched.join(','));
+  const settings = Object.assign({}, s, { [YEAR_END_KEY]: JSON.stringify(all) });
+  return { ok: true, message: 'Saved.', settings: settings };
 }
 
 async function saveFeedback(env, ctx, user, payload) {
