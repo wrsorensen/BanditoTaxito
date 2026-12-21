@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.6.0';
+const API_VERSION = 'api-v1.7.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -280,6 +280,8 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'whoami') return { ok: true, email: user.email, isAdmin: user.isAdmin };
 
   if (action === 'initialData' || action === 'getInitialData') {
+    // One app load = one open (admin usage stats). Never blocks the app if it fails.
+    if (ctx && ctx.waitUntil) ctx.waitUntil(countOpen(env, user).catch(() => {}));
     return {
       ok: true,
       version: API_VERSION,
@@ -373,15 +375,44 @@ async function ownerUserId(env) {
   return row && row.id !== null ? Number(row.id) : 0;
 }
 
+async function countOpen(env, user) {
+  const day = nowStamp(env).slice(0, 10);
+  await env.DB.prepare('INSERT INTO app_opens (user_id, day, opens) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET opens = opens + 1').bind(user.id, day).run();
+}
+
+// Local day key N days back from today (APP_TIMEZONE).
+function dayKeyDaysAgo(env, n) {
+  const p = zoneParts(new Date(), env);
+  const d = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) - n));
+  return d.toISOString().slice(0, 10);
+}
+
+async function adminUsageStats(env) {
+  const d7 = dayKeyDaysAgo(env, 6);
+  const d30 = dayKeyDaysAgo(env, 29);
+  const res = await env.DB.prepare('SELECT user_id, SUM(opens) AS all_opens, SUM(CASE WHEN day >= ?1 THEN opens ELSE 0 END) AS opens30, SUM(CASE WHEN day >= ?1 THEN 1 ELSE 0 END) AS days30, SUM(CASE WHEN day >= ?2 THEN 1 ELSE 0 END) AS days7 FROM app_opens GROUP BY user_id').bind(d30, d7).all();
+  const map = {};
+  (res.results || []).forEach((r) => {
+    map[r.user_id] = { opens30: Number(r.opens30) || 0, days7: Number(r.days7) || 0, days30: Number(r.days30) || 0, allOpens: Number(r.all_opens) || 0 };
+  });
+  return map;
+}
+
 async function adminListUsers(env) {
   const ownerId = await ownerUserId(env);
+  let stats = {};
+  try { stats = await adminUsageStats(env); } catch (err) { stats = null; }
   const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ", EXISTS (SELECT 1 FROM requests q WHERE q.email = users.email AND q.status = 'approved') AS from_request, (SELECT COALESCE(NULLIF(s.display_name, ''), s.email) FROM requests q JOIN users s ON s.email = q.ref_by WHERE q.email = users.email) AS shared_by FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, ''), email))").all();
   const reqs = await env.DB.prepare("SELECT q.*, (SELECT COALESCE(NULLIF(s.display_name, ''), s.email) FROM users s WHERE s.email = q.ref_by) AS shared_by FROM requests q WHERE q.status IN ('pending', 'denied') ORDER BY COALESCE(q.decided_at, q.created_at) DESC").all();
   const all = (reqs.results || []).map(mapRequest);
   return {
     ok: true,
     ownerId: ownerId,
-    users: (res.results || []).map((r) => mapAdminUser(r, ownerId)),
+    users: (res.results || []).map((r) => {
+      const u = mapAdminUser(r, ownerId);
+      if (stats) u.stats = stats[r.id] || { opens30: 0, days7: 0, days30: 0, allOpens: 0 };
+      return u;
+    }),
     requests: all.filter((r) => r.status === 'pending'),
     denied: all.filter((r) => r.status === 'denied')
   };
