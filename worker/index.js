@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.5.2';
+const API_VERSION = 'api-v1.6.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -121,7 +121,7 @@ export default {
       if (!user) {
         // Signed in but not on the list (or removed): the only thing they can do is ask for access.
         if (call && request.method === 'POST' && call.action === 'requestAccess') {
-          return json(await submitAccessRequest(env, email, call.payload || {}));
+          return json(await submitAccessRequest(env, email, call.payload || {}, request));
         }
         throw await notInvitedError(env, email);
       }
@@ -289,7 +289,8 @@ async function handleAction(env, ctx, user, action, payload) {
       clients: await getClients(env, user),
       settings: await getSettings(env, user),
       weeklyReview: await getWeeklyReview(env, user),
-      activeSessions: await getActiveSessions(env, user)
+      activeSessions: await getActiveSessions(env, user),
+      shareTag: await ensureShareTag(env, user)
     };
   }
   if (action === 'weeklyReview' || action === 'getWeeklyReview') return { ok: true, weeklyReview: await getWeeklyReview(env, user) };
@@ -357,12 +358,13 @@ function mapAdminUser(r, ownerId) {
     createdAt: r.created_at || '', lastSeenAt: r.last_seen_at || '', invitedBy: r.invited_by || '', deactivatedAt: r.deactivated_at || '',
     invitedAt: r.invited_at || '', isOwner: ownerId !== undefined && r.id === ownerId,
     // Came in through an approved access request: they already know about the app, so no invite needed.
-    fromRequest: !!r.from_request
+    fromRequest: !!r.from_request,
+    sharedBy: r.shared_by || ''
   };
 }
 
 function mapRequest(r) {
-  return { email: r.email, first: r.first, last: r.last, name: (r.first + ' ' + r.last).trim(), status: r.status, createdAt: r.created_at || '', decidedAt: r.decided_at || '', decidedBy: r.decided_by || '', notified: !!r.notified_at };
+  return { email: r.email, first: r.first, last: r.last, name: (r.first + ' ' + r.last).trim(), status: r.status, createdAt: r.created_at || '', decidedAt: r.decided_at || '', decidedBy: r.decided_by || '', notified: !!r.notified_at, sharedBy: r.shared_by || '' };
 }
 
 // The owner is the first user ever added (Will). The owner is always an admin and can't be removed.
@@ -373,8 +375,8 @@ async function ownerUserId(env) {
 
 async function adminListUsers(env) {
   const ownerId = await ownerUserId(env);
-  const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ", EXISTS (SELECT 1 FROM requests q WHERE q.email = users.email AND q.status = 'approved') AS from_request FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, ''), email))").all();
-  const reqs = await env.DB.prepare("SELECT * FROM requests WHERE status IN ('pending', 'denied') ORDER BY COALESCE(decided_at, created_at) DESC").all();
+  const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ", EXISTS (SELECT 1 FROM requests q WHERE q.email = users.email AND q.status = 'approved') AS from_request, (SELECT COALESCE(NULLIF(s.display_name, ''), s.email) FROM requests q JOIN users s ON s.email = q.ref_by WHERE q.email = users.email) AS shared_by FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, ''), email))").all();
+  const reqs = await env.DB.prepare("SELECT q.*, (SELECT COALESCE(NULLIF(s.display_name, ''), s.email) FROM users s WHERE s.email = q.ref_by) AS shared_by FROM requests q WHERE q.status IN ('pending', 'denied') ORDER BY COALESCE(q.decided_at, q.created_at) DESC").all();
   const all = (reqs.results || []).map(mapRequest);
   return {
     ok: true,
@@ -507,7 +509,31 @@ async function notInvitedError(env, email) {
 }
 
 // The email comes from the verified Access sign-in, so it can't be faked or mistyped.
-async function submitAccessRequest(env, email, payload) {
+// api-v1.6.0: each user's Share link carries their tag (/invite?r=tag). Made the first time they load the app.
+async function ensureShareTag(env, user) {
+  try {
+    const row = await env.DB.prepare('SELECT share_tag FROM users WHERE id = ?').bind(user.id).first();
+    if (row && row.share_tag) return row.share_tag;
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    const tag = Array.from(bytes, (x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+    await env.DB.prepare('UPDATE users SET share_tag = ? WHERE id = ? AND share_tag IS NULL').bind(tag, user.id).run();
+    const again = await env.DB.prepare('SELECT share_tag FROM users WHERE id = ?').bind(user.id).first();
+    return (again && again.share_tag) || '';
+  } catch (err) {
+    return ''; // never block the app over a share tag
+  }
+}
+
+// Who shared the link: the bt_ref cookie set by /invite?r=tag. Unknown or missing tag = nobody.
+async function sharerFromCookie(env, request, email) {
+  const tag = (String((request && request.headers.get('Cookie')) || '').match(/(?:^|;\s*)bt_ref=([a-z0-9]{6,16})/) || [])[1];
+  if (!tag) return null;
+  const row = await env.DB.prepare('SELECT email, display_name FROM users WHERE share_tag = ?').bind(tag).first();
+  if (!row || row.email === email) return null;
+  return { email: row.email, name: row.display_name || row.email };
+}
+
+async function submitAccessRequest(env, email, payload, request) {
   const tidy = (v) => clean(v).replace(/\s+/g, ' ').slice(0, 40);
   const first = tidy(payload.first);
   const last = tidy(payload.last);
@@ -519,25 +545,26 @@ async function submitAccessRequest(env, email, payload) {
     return { ok: true, requestStatus: 'pending', email: email };
   }
   if (status === 'denied') return { ok: true, requestStatus: 'denied', email: email };
-  await env.DB.prepare("INSERT INTO requests (email, first, last, status, created_at) VALUES (?, ?, ?, 'pending', ?) ON CONFLICT(email) DO UPDATE SET first = excluded.first, last = excluded.last, status = 'pending', created_at = excluded.created_at, decided_at = NULL, decided_by = NULL, notified_at = NULL")
-    .bind(email, first, last, stamp).run();
-  await audit(env, null, 'REQUEST_SUBMITTED', email + ' ' + first + ' ' + last);
-  if (await alertAdmin(env, first + ' ' + last, email)) {
+  const sharer = await sharerFromCookie(env, request, email);
+  await env.DB.prepare("INSERT INTO requests (email, first, last, status, created_at, ref_by) VALUES (?, ?, ?, 'pending', ?, ?) ON CONFLICT(email) DO UPDATE SET first = excluded.first, last = excluded.last, status = 'pending', created_at = excluded.created_at, decided_at = NULL, decided_by = NULL, notified_at = NULL, ref_by = excluded.ref_by")
+    .bind(email, first, last, stamp, sharer ? sharer.email : null).run();
+  await audit(env, null, 'REQUEST_SUBMITTED', email + ' ' + first + ' ' + last + (sharer ? ' shared by ' + sharer.email : ''));
+  if (await alertAdmin(env, first + ' ' + last, email, sharer ? sharer.name : '')) {
     await env.DB.prepare('UPDATE requests SET notified_at = ? WHERE email = ?').bind(stamp, email).run();
   }
   return { ok: true, requestStatus: 'pending', email: email };
 }
 
 // Email the admin about a new request. Needs the EMAIL binding; returns false (never throws) if it fails.
-async function alertAdmin(env, name, email) {
+async function alertAdmin(env, name, email, sharedBy) {
   if (!env.EMAIL) return false;
   try {
     await env.EMAIL.send({
       from: { name: 'Bandito Taxito', email: ALERT_FROM },
       to: ALERT_TO,
       subject: 'Bandito access request: ' + name,
-      text: name + ' (' + email + ') asked for access to Bandito Taxito.\n\nApprove or deny in the app: Settings > Users.\n' + APP_URL,
-      html: '<p><b>' + escapeHtmlText(name) + '</b> (' + escapeHtmlText(email) + ') asked for access to Bandito Taxito.</p><p>Approve or deny in the app: <b>Settings &gt; Users</b>.</p><p><a href="' + APP_URL + '/">Open Bandito</a></p>'
+      text: name + ' (' + email + ') asked for access to Bandito Taxito.' + (sharedBy ? '\nShared by ' + sharedBy + '.' : '') + '\n\nApprove or deny in the app: Settings > Users.\n' + APP_URL,
+      html: '<p><b>' + escapeHtmlText(name) + '</b> (' + escapeHtmlText(email) + ') asked for access to Bandito Taxito.</p>' + (sharedBy ? '<p>Shared by <b>' + escapeHtmlText(sharedBy) + '</b>.</p>' : '') + '<p>Approve or deny in the app: <b>Settings &gt; Users</b>.</p><p><a href="' + APP_URL + '/">Open Bandito</a></p>'
     });
     return true;
   } catch (err) {

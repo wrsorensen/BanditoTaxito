@@ -3305,6 +3305,7 @@
           reconcileWorkSession(appState.activeSessions || {});
           renderWeeklyReview(appState.weeklyReview || {});
           refreshCalendarWeek();
+          initShareAndTips(appState.shareTag);
         })
         .catch(function(err) {
           backendOkay = false;
@@ -3582,14 +3583,19 @@
     }
 
     // v1.10.0: Share + tip jar (same pattern as PV Dogleg). The link goes to the public /invite page.
-    const SHARE_URL = 'https://bandito.purosvagos.com/invite';
+    // The link carries this user's share tag (from initialData) so requests show "Shared by".
+    const SHARE_BASE_URL = 'https://bandito.purosvagos.com/invite';
+    let SHARE_URL = SHARE_BASE_URL;
     const SHARE_SUBJECT = 'Check out Bandito Taxito';
-    const SHARE_BODY = 'Check out Bandito Taxito. It logs work days, mileage and receipts for taxes.\n\n' + SHARE_URL +
-      '\n\nOpen the link, enter your email, type in the 6-digit code you get, then tap Request access.';
+    let SHARE_BODY = '';
+    function buildShareBody() { return 'Check out Bandito Taxito. It logs work days, mileage and receipts for taxes.\n\n' + SHARE_URL +
+      '\n\nOpen the link, enter your email, type in the 6-digit code you get, then tap Request access.'; }
     // Tip jar: swap handles here if Will makes business profiles.
     const TIP_HANDLES = { venmo: 'wrsorensen', cashapp: 'wrsorensen' };
 
-    function initShareAndTips() {
+    function initShareAndTips(tag) {
+      SHARE_URL = /^[a-z0-9]{6,16}$/.test(tag || '') ? SHARE_BASE_URL + '?r=' + tag : SHARE_BASE_URL;
+      SHARE_BODY = buildShareBody();
       const mail = document.getElementById('shareEmailLink');
       const text = document.getElementById('shareTextLink');
       if (mail) mail.href = 'mailto:?subject=' + encodeURIComponent(SHARE_SUBJECT) + '&body=' + encodeURIComponent(SHARE_BODY);
@@ -3672,7 +3678,8 @@
     }
 
     function adminRequestRow(r, denied) {
-      const meta = 'Asked ' + escapeHtml(String(r.createdAt || '').slice(0, 10)) + (denied && r.decidedAt ? ' - Denied ' + escapeHtml(String(r.decidedAt).slice(0, 10)) : '');
+      const meta = 'Asked ' + escapeHtml(String(r.createdAt || '').slice(0, 10)) + (denied && r.decidedAt ? ' - Denied ' + escapeHtml(String(r.decidedAt).slice(0, 10)) : '') +
+        (r.sharedBy ? ' - Shared by <b>' + escapeHtml(r.sharedBy) + '</b>' : '');
       const key = escapeHtml(JSON.stringify(r.email));
       const buttons = '<button class="btn' + (denied ? ' secondary' : '') + ' compact" type="button" onclick="decideAccessRequest(' + key + ', \'approve\')">Approve</button>' +
         (denied
@@ -3712,7 +3719,7 @@
       return '<div class="admin-user' + (u.active ? '' : ' inactive') + (notInvited ? ' not-invited-row' : '') + '">' +
         '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(u.name || u.email) + chips + '</div>' +
         (u.name ? '<div class="admin-user-email">' + escapeHtml(u.email) + '</div>' : '') +
-        '<div class="admin-user-meta">' + seen + '</div></div>' +
+        '<div class="admin-user-meta">' + seen + (u.sharedBy ? ' - Shared by ' + escapeHtml(u.sharedBy) : '') + '</div></div>' +
         '<div class="admin-user-actions">' + buttons + '</div></div>';
     }
 

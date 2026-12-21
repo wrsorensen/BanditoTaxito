@@ -49,5 +49,12 @@
       </ol>
     </div>
   </main>
+  <script>
+    // Remember whose Share link this was, for 30 days, so the Request access form can credit them after sign-in.
+    (function () {
+      var tag = (new URLSearchParams(location.search).get('r') || '').toLowerCase();
+      if (/^[a-z0-9]{6,16}$/.test(tag)) document.cookie = 'bt_ref=' + tag + '; Path=/; Max-Age=2592000; Secure; SameSite=Lax';
+    })();
+  </script>
 </body>
 </html>
