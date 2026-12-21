@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.7.0';
+const API_VERSION = 'api-v1.7.1';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -50,8 +50,8 @@ const LOGBOOK_TYPES = {
   },
   mileage: {
     table: 'mileage', idCol: 'mileage_id',
-    fields: { client: 'client', site: 'site', date: 'trip_date', notes: 'notes', from: 'from_place', to: 'to_place', purpose: 'purpose', endOdometer: 'end_odometer', miles: 'miles', reimbursed: 'reimbursed', status: 'status' },
-    numberFields: ['endOdometer', 'miles']
+    fields: { client: 'client', site: 'site', date: 'trip_date', notes: 'notes', from: 'from_place', to: 'to_place', purpose: 'purpose', startOdometer: 'start_odometer', endOdometer: 'end_odometer', miles: 'miles', reimbursed: 'reimbursed', status: 'status' },
+    numberFields: ['startOdometer', 'endOdometer', 'miles']
   },
   receipt: {
     table: 'receipts', idCol: 'receipt_id',
@@ -1223,9 +1223,26 @@ async function getSettings(env, user) {
   return settings;
 }
 
+// api-v1.7.1: the clients table is never filled in, so the Client list also offers every client name
+// already used on the user's work logs, mileage, receipts and notes (deleted records left out).
+// Saved clients come first in the merge so their details win; names match ignoring case and spaces.
 async function getClients(env, user) {
   const res = await env.DB.prepare('SELECT name, default_site, contact, notes FROM clients WHERE user_id = ? AND active = 1 ORDER BY name').bind(user.id).all();
-  return (res.results || []).filter((r) => r.name).map((r) => ({ name: r.name, defaultSite: r.default_site || '', contact: r.contact || '', notes: r.notes || '' }));
+  const saved = (res.results || []).filter((r) => clean(r.name)).map((r) => ({ name: clean(r.name), defaultSite: r.default_site || '', contact: r.contact || '', notes: r.notes || '' }));
+  const used = await env.DB.prepare(
+    'SELECT client FROM work_log WHERE user_id = ?1' + NOT_DELETED +
+    ' UNION SELECT client FROM mileage WHERE user_id = ?1' + NOT_DELETED +
+    ' UNION SELECT client FROM receipts WHERE user_id = ?1' + NOT_DELETED +
+    ' UNION SELECT client FROM notes WHERE user_id = ?1' + NOT_DELETED
+  ).bind(user.id).all();
+  const byKey = new Map();
+  saved.forEach((c) => { const k = c.name.toLowerCase(); if (!byKey.has(k)) byKey.set(k, c); });
+  (used.results || []).forEach((r) => {
+    const name = clean(r.client).replace(/\s+/g, ' ');
+    const k = name.toLowerCase();
+    if (name && !byKey.has(k)) byKey.set(k, { name, defaultSite: '', contact: '', notes: '' });
+  });
+  return Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 /* Row -> API shape (identical field names to Code.gs) */
