@@ -3190,7 +3190,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.9.0';
+    const UI_VERSION = 'v1.9.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3615,15 +3615,16 @@
     function adminUserRow(u, myEmail) {
       const isMe = u.email === myEmail;
       const signedIn = !!u.lastSeenAt;
-      const notInvited = u.active && !signedIn && !u.invitedAt;
+      const notInvited = u.active && !signedIn && !u.invitedAt && !u.fromRequest;
       const chips = (notInvited ? '<span class="admin-chip nv">Not invited</span>' : '') +
         (u.isOwner ? '<span class="admin-chip">Owner</span>' : (u.role === 'admin' ? '<span class="admin-chip">Admin</span>' : '')) +
         (u.active ? '' : '<span class="admin-chip off">Removed</span>') +
         (isMe ? '<span class="admin-chip">You</span>' : '');
       const seen = signedIn ? 'Last used ' + escapeHtml(u.lastSeenAt.slice(0, 10))
-        : (u.invitedAt ? 'Invited ' + escapeHtml(u.invitedAt.slice(0, 10)) + ' - has not signed in yet' : 'Has not signed in yet');
+        : (u.fromRequest ? 'Request approved - has not signed in yet'
+          : (u.invitedAt ? 'Invited ' + escapeHtml(u.invitedAt.slice(0, 10)) + ' - has not signed in yet' : 'Has not signed in yet'));
       let buttons = '';
-      if (u.active && !signedIn) {
+      if (u.active && !signedIn && !u.fromRequest) {
         buttons += '<button class="btn' + (u.invitedAt ? ' secondary' : '') + ' compact" type="button" onclick="inviteAdminUser(' + u.id + ')">' + (u.invitedAt ? 'Resend' : 'Invite') + '</button>';
       }
       buttons += '<button class="btn secondary compact" type="button" onclick="editAdminUser(' + u.id + ')">Edit</button>';

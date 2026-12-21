@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.5.1';
+const API_VERSION = 'api-v1.5.2';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -355,7 +355,9 @@ function mapAdminUser(r, ownerId) {
   return {
     id: r.id, email: r.email, name: r.display_name || '', role: r.role || 'user', active: Number(r.active) === 1,
     createdAt: r.created_at || '', lastSeenAt: r.last_seen_at || '', invitedBy: r.invited_by || '', deactivatedAt: r.deactivated_at || '',
-    invitedAt: r.invited_at || '', isOwner: ownerId !== undefined && r.id === ownerId
+    invitedAt: r.invited_at || '', isOwner: ownerId !== undefined && r.id === ownerId,
+    // Came in through an approved access request: they already know about the app, so no invite needed.
+    fromRequest: !!r.from_request
   };
 }
 
@@ -371,7 +373,7 @@ async function ownerUserId(env) {
 
 async function adminListUsers(env) {
   const ownerId = await ownerUserId(env);
-  const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ' FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, \'\'), email))').all();
+  const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ", EXISTS (SELECT 1 FROM requests q WHERE q.email = users.email AND q.status = 'approved') AS from_request FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, ''), email))").all();
   const reqs = await env.DB.prepare("SELECT * FROM requests WHERE status IN ('pending', 'denied') ORDER BY COALESCE(decided_at, created_at) DESC").all();
   const all = (reqs.results || []).map(mapRequest);
   return {
@@ -484,7 +486,7 @@ async function adminDecideRequest(env, admin, payload) {
   }
   await env.DB.prepare("UPDATE requests SET status = 'approved', decided_at = ?, decided_by = ? WHERE email = ?").bind(stamp, admin.email, email).run();
   await audit(env, admin.id, 'REQUEST_APPROVED', email);
-  return { ok: true, message: 'Approved ' + name + '. They can open the app now. Tap Invite if you want to email them.' };
+  return { ok: true, message: 'Approved ' + name + '. They can open the app now.' };
 }
 
 /* ------------------------------------------------------------------ */
