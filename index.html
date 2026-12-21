@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#123f3d">
   <title>Bandito Taxito</title>
+  <meta name="description" content="Work, mileage and receipt log for taxes.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bandito Taxito">
+  <meta property="og:title" content="Bandito Taxito">
+  <meta property="og:description" content="Work, mileage and receipt log for taxes.">
+  <meta property="og:image" content="https://bandito.purosvagos.com/assets/app-icon-512.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -2063,6 +2070,14 @@
     .settings-admin-section .settings-menu-heading { color: #f3d9a4; }
     .settings-admin-note { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: none; letter-spacing: 0; opacity: 0.8; }
     .settings-admin-section .settings-menu-btn { background: #fff4e0; }
+    .share-fallback { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 4px 10px; }
+    .share-fallback.hidden { display: none; }
+    .share-fallback button, .share-fallback a { flex: 1 1 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+    .tip-line { display: flex; align-items: center; gap: 10px; margin: 16px 4px 0; color: var(--muted); font-size: 14px; font-weight: 700; }
+    .tip-line span { flex: 1; }
+    .tip-btn { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .tip-btn svg { width: 24px; height: 24px; }
+    .tip-btn:focus-visible, .share-fallback a:focus-visible, .share-fallback button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
     .settings-footer { margin: 14px 2px 0; color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
     .export-panel { margin-top: 14px; }
     @media print { .export-panel { display: none !important; } }
@@ -2911,6 +2926,20 @@
               <span class="settings-menu-copy"><span class="settings-menu-title">Is Bandito missing something?</span><span class="settings-menu-meta">Bug, suggestion, or missing feature</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
+            <button class="settings-menu-btn" type="button" id="shareBanditoButton" onclick="shareBandito()">
+              <span class="settings-menu-icon"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"></path><path d="M8 7l4-4 4 4"></path><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"></path></svg></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title" id="shareBanditoTitle">Share Bandito</span><span class="settings-menu-meta">Send a friend the link to request access</span></span>
+            </button>
+            <div class="share-fallback hidden" id="shareFallback">
+              <button type="button" onclick="copyShareLink()">Copy link</button>
+              <a id="shareEmailLink" href="#">Email</a>
+              <a id="shareTextLink" href="#">Text</a>
+            </div>
+          </div>
+          <div class="tip-line">
+            <span>Like Bandito? Buy Will a&nbsp;beer&nbsp;🍺</span>
+            <a class="tip-btn" id="tipVenmo" href="#" target="_blank" rel="noopener" aria-label="Tip with Venmo" style="background:#008cff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.8 4.5c.6 1 .9 2 .9 3.3 0 4.1-3.5 9.4-6.3 13.1H6l-2.6-15.4 5.6-.5 1.4 11c1.3-2.1 2.9-5.4 2.9-7.7 0-1.2-.2-2.1-.6-2.8z" fill="#fff"></path></svg></a>
+            <a class="tip-btn" id="tipCashApp" href="#" target="_blank" rel="noopener" aria-label="Tip with Cash App" style="background:#00d64f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.6 8.6c.2.2.5.2.7 0l1.1-1.1c.2-.2.2-.6 0-.8-1-.9-2.2-1.4-3.4-1.6l.3-1.7c.1-.3-.2-.6-.5-.6h-2c-.3 0-.5.2-.5.4l-.3 1.6c-2.5.3-4.4 1.8-4.4 4 0 4.2 6.4 3.5 6.4 5.8 0 .9-.9 1.6-2.4 1.6-1.4 0-2.7-.5-3.6-1.4-.2-.2-.5-.2-.7 0l-1.2 1.2c-.2.2-.2.6 0 .8 1 1 2.4 1.6 3.9 1.9l-.3 1.6c-.1.3.2.6.5.6h2c.3 0 .5-.2.5-.4l.3-1.6c2.7-.4 4.6-2 4.6-4.3 0-4.1-6.4-3.6-6.4-5.7 0-.9.8-1.5 2.1-1.5 1.2 0 2.2.4 3 1.1z" fill="#fff"></path></svg></a>
           </div>
         </div>
         <p class="settings-footer"><span id="settingsSignedInAs"></span> <span id="settingsMenuVersion"></span></p>
@@ -3190,7 +3219,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.9.1';
+    const UI_VERSION = 'v1.10.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3230,6 +3259,7 @@
     let receiptAiPollTimer = null;
 
     document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', function () { initShareAndTips(); });
     window.addEventListener('online', updateOnlineStatus);
     window.addEventListener('offline', updateOnlineStatus);
     document.addEventListener('keydown', function(event) {
@@ -3549,6 +3579,49 @@
       overlay.classList.remove('hidden');
       document.body.classList.add('modal-open');
       pushAppLayer('settings');
+    }
+
+    // v1.10.0: Share + tip jar (same pattern as PV Dogleg). The link goes to the public /invite page.
+    const SHARE_URL = 'https://bandito.purosvagos.com/invite';
+    const SHARE_SUBJECT = 'Check out Bandito Taxito';
+    const SHARE_BODY = 'Check out Bandito Taxito. It logs work days, mileage and receipts for taxes.\n\n' + SHARE_URL +
+      '\n\nOpen the link, enter your email, type in the 6-digit code you get, then tap Request access.';
+    // Tip jar: swap handles here if Will makes business profiles.
+    const TIP_HANDLES = { venmo: 'wrsorensen', cashapp: 'wrsorensen' };
+
+    function initShareAndTips() {
+      const mail = document.getElementById('shareEmailLink');
+      const text = document.getElementById('shareTextLink');
+      if (mail) mail.href = 'mailto:?subject=' + encodeURIComponent(SHARE_SUBJECT) + '&body=' + encodeURIComponent(SHARE_BODY);
+      if (text) text.href = 'sms:?&body=' + encodeURIComponent(SHARE_BODY);
+      const v = document.getElementById('tipVenmo');
+      const c = document.getElementById('tipCashApp');
+      if (v) v.href = 'https://venmo.com/u/' + encodeURIComponent(TIP_HANDLES.venmo);
+      if (c) c.href = 'https://cash.app/$' + encodeURIComponent(TIP_HANDLES.cashapp);
+    }
+
+    function shareTitleFlash(message) {
+      const t = document.getElementById('shareBanditoTitle');
+      if (!t) return;
+      t.textContent = message;
+      clearTimeout(shareTitleFlash.timer);
+      shareTitleFlash.timer = setTimeout(function () { t.textContent = 'Share Bandito'; }, 2500);
+    }
+
+    async function shareBandito() {
+      // Link goes inside the text (no separate url field): some apps drop the url field.
+      if (navigator.share) {
+        try { await navigator.share({ title: SHARE_SUBJECT, text: SHARE_BODY }); } catch (err) {}
+        return;
+      }
+      // No share sheet (most desktop browsers): show Copy link / Email / Text under the button.
+      const box = document.getElementById('shareFallback');
+      if (box) box.classList.toggle('hidden');
+    }
+
+    async function copyShareLink() {
+      try { await navigator.clipboard.writeText(SHARE_BODY); shareTitleFlash('Link copied'); }
+      catch (err) { shareTitleFlash(SHARE_URL); }
     }
 
     function closeSettings(fromBack) {

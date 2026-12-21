@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- v1.10.0: public landing page for the Settings > Share Bandito link. No app data here.
+       Only /api sits behind Cloudflare Access, so this page and its preview image open without signing in. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123f3d">
+  <title>Bandito Taxito</title>
+  <meta name="description" content="A work, mileage and receipt log for taxes. Tap to sign in with your email and request access.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bandito Taxito">
+  <meta property="og:title" content="Bandito Taxito">
+  <meta property="og:description" content="A work, mileage and receipt log for taxes. Tap to sign in with your email and request access.">
+  <meta property="og:url" content="https://bandito.purosvagos.com/invite">
+  <meta property="og:image" content="https://bandito.purosvagos.com/assets/app-icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #11100d linear-gradient(160deg, #3a2414, #11100d 55%, #123f3d); color: #2b241c; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { background: #9c2f22; border-bottom: 3px solid #c59a45; padding: 14px 18px; }
+    header b { font-size: 22px; color: #fff3d6; letter-spacing: .02em; }
+    main { max-width: 440px; margin: 22px auto; padding: 0 14px; }
+    .c { background: #fff7e6; border-radius: 18px; padding: 22px; box-shadow: 0 8px 24px #0006; text-align: center; }
+    .c img { width: 120px; height: 120px; border-radius: 26px; display: block; margin: 0 auto 12px; }
+    h1 { font-size: 28px; line-height: 1.15; margin: 0 0 6px; }
+    p { margin: 0 0 14px; }
+    a.b { display: flex; align-items: center; justify-content: center; min-height: 54px; border-radius: 12px; background: #9c2f22; color: #fff3d6; font-weight: 700; font-size: 19px; text-decoration: none; }
+    a.b:focus-visible { outline: 3px solid #c59a45; outline-offset: 2px; }
+    ol { text-align: left; margin: 16px 0 0; padding-left: 22px; color: #735f47; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <header><b>Bandito Taxito</b></header>
+  <main>
+    <div class="c">
+      <img src="assets/app-icon-512.png" alt="">
+      <h1>Bandito Taxito</h1>
+      <p>A work, mileage and receipt log for taxes.</p>
+      <a class="b" href="/api/login">Open Bandito</a>
+      <ol>
+        <li>Enter your email.</li>
+        <li>Type in the 6-digit code we email you.</li>
+        <li>Tap <b>Request access</b>. You're in once Will approves it.</li>
+      </ol>
+    </div>
+  </main>
+</body>
+</html>
