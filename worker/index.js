@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.5.0';
+const API_VERSION = 'api-v1.5.1';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -109,6 +109,11 @@ export default {
         throw new ApiError('Request blocked (wrong origin). Reload the app and try again.', 403, 'BAD_ORIGIN');
       }
       const email = await signedInEmail(request, env, url);
+      // The app sends people here to sign in; Access shows the login page first, then lands here.
+      // Always go back to the app, even when they're not on the list, so they see the Request access form.
+      if (url.pathname === '/api/login') {
+        return Response.redirect(url.origin + '/', 302);
+      }
       const isApiCall = url.pathname === '/api';
       // Read the action once (the body can only be read once).
       const call = isApiCall ? await readApiCall(request, url) : null;
@@ -121,10 +126,6 @@ export default {
         throw await notInvitedError(env, email);
       }
 
-      // The app sends people here to sign in; Access shows the login page first.
-      if (url.pathname === '/api/login') {
-        return Response.redirect(url.origin + '/', 302);
-      }
       if (url.pathname.startsWith('/api/file/')) {
         return serveFile(env, user, decodeURIComponent(url.pathname.slice('/api/file/'.length)));
       }
