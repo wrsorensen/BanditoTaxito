@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.7.2';
+const API_VERSION = 'api-v1.8.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -41,6 +41,19 @@ const DEFAULT_SETTINGS = [
   ['defaultMileageRate', '', 'Optional. Confirm current rate before using.']
 ];
 
+// api-v1.8.0: Income + tax payments + tax profile. Dropdown values are checked here so the
+// database only ever holds the app's own choices. No SSN or bank/account numbers are ever stored.
+const INCOME_METHODS = ['Check', 'Direct deposit', 'Cash', 'App (Venmo/Zelle/etc.)', 'Other'];
+const FORM_1099_VALUES = ['Yes', 'No', 'Not sure'];
+const TAX_AGENCIES = ['Federal', 'State'];
+const TAX_PERIODS = ['Q1', 'Q2', 'Q3', 'Q4', 'Extension', 'Other'];
+const FILING_STATUSES = ['', 'Single', 'Married filing jointly', 'Married filing separately', 'Head of household', 'Qualifying surviving spouse'];
+// Tax profile lives in the per-user settings table under these keys.
+const TAX_PROFILE_KEYS = {
+  filingStatus: 'taxFilingStatus', state: 'taxState', w2Wages: 'taxW2Wages',
+  w2Withholding: 'taxW2Withholding', reservePercent: 'taxReservePercent'
+};
+
 // Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
 const LOGBOOK_TYPES = {
   work: {
@@ -67,12 +80,26 @@ const LOGBOOK_TYPES = {
     table: 'tax_notes', idCol: 'tax_event_id',
     fields: { date: 'event_date', status: 'status', taxType: 'type', amount: 'amount', notes: 'notes' },
     numberFields: ['amount']
+  },
+  income: {
+    table: 'income', idCol: 'income_id',
+    fields: { date: 'paid_date', payer: 'payer', amount: 'amount', method: 'method', form1099: 'form_1099', notes: 'notes' },
+    numberFields: ['amount'],
+    choices: { method: INCOME_METHODS, form1099: FORM_1099_VALUES },
+    required: ['amount']
+  },
+  taxpay: {
+    table: 'tax_payments', idCol: 'payment_id',
+    fields: { date: 'paid_date', amount: 'amount', agency: 'agency', state: 'state', taxYear: 'tax_year', period: 'period', notes: 'notes' },
+    numberFields: ['amount', 'taxYear'],
+    choices: { agency: TAX_AGENCIES, period: TAX_PERIODS },
+    required: ['amount']
   }
 };
 
 // Tables the user can export as CSV, and that go into the nightly backup.
-const EXPORT_TABLES = ['work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback'];
-const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback', 'audit_log', 'active_sessions', 'requests'];
+const EXPORT_TABLES = ['work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'income', 'tax_payments', 'feedback'];
+const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'income', 'tax_payments', 'feedback', 'audit_log', 'active_sessions', 'requests'];
 const BACKUP_KEEP_DAYS = 90;
 
 // api-v1.4.9: GET may only run actions that change nothing. Everything else must be a same-origin POST,
@@ -314,6 +341,9 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveReceipt') return saveReceipt(env, user, payload);
   if (action === 'saveNotePhoto') return saveNotePhoto(env, user, payload);
   if (action === 'saveTaxNote') return saveTaxNote(env, user, payload);
+  if (action === 'saveIncome') return saveIncome(env, user, payload);
+  if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
+  if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
   if (action === 'saveFeedback') return saveFeedback(env, ctx, user, payload);
 
   if (action === 'syncQueuedItems') {
@@ -617,6 +647,8 @@ async function saveByType(env, user, type, payload) {
   if (type === 'receipt') return saveReceipt(env, user, payload);
   if (type === 'notePhoto') return saveNotePhoto(env, user, payload);
   if (type === 'taxNote') return saveTaxNote(env, user, payload);
+  if (type === 'income') return saveIncome(env, user, payload);
+  if (type === 'taxPayment') return saveTaxPayment(env, user, payload);
   if (type === 'feedback') return saveFeedback(env, null, user, payload);
   throw new ApiError('Unknown save type: ' + type);
 }
@@ -843,6 +875,88 @@ async function saveTaxNote(env, user, payload) {
   return { ok: true, id: taxEventId, duplicate: result.duplicate, message: 'Tax note saved.' };
 }
 
+function pickChoice(value, list, fallback) {
+  const s = clean(value);
+  const hit = list.find((x) => x.toLowerCase() === s.toLowerCase());
+  return hit !== undefined ? hit : fallback;
+}
+
+function cleanState(value) {
+  const s = clean(value).toUpperCase().replace(/[^A-Z]/g, '');
+  return s.length === 2 ? s : '';
+}
+
+function cleanTaxYear(value) {
+  const n = Math.round(Number(value));
+  return n >= 2000 && n <= 2100 ? n : '';
+}
+
+function requireAmount(value) {
+  const n = toNumber(value);
+  if (n === '' || !(n > 0)) throw new ApiError('Enter an amount greater than 0.');
+  return roundMoney(n);
+}
+
+async function saveIncome(env, user, payload) {
+  payload = payload || {};
+  const incomeId = validRecordId(payload.incomeId) || makeId('INC');
+  const result = await insertRecord(env, 'income', {
+    user_id: user.id, income_id: incomeId, timestamp: nowStamp(env),
+    paid_date: clean(payload.paidDate) || dateKey(new Date(), env), payer: clean(payload.payer),
+    amount: requireAmount(payload.amount),
+    method: pickChoice(payload.method, INCOME_METHODS, 'Other'),
+    form_1099: pickChoice(payload.form1099, FORM_1099_VALUES, 'Not sure'),
+    work_entry_id: validRecordId(payload.workEntryId) || '',
+    notes: clean(payload.notes), sync_source: clean(payload.syncSource || 'Online')
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_INCOME_DUPLICATE' : 'SAVE_INCOME', incomeId);
+  return { ok: true, id: incomeId, duplicate: result.duplicate, message: 'Income saved.' };
+}
+
+async function saveTaxPayment(env, user, payload) {
+  payload = payload || {};
+  const paymentId = validRecordId(payload.paymentId) || makeId('TXP');
+  const agency = pickChoice(payload.agency, TAX_AGENCIES, 'Federal');
+  const paidDate = clean(payload.paidDate) || dateKey(new Date(), env);
+  const result = await insertRecord(env, 'tax_payments', {
+    user_id: user.id, payment_id: paymentId, timestamp: nowStamp(env),
+    paid_date: paidDate, amount: requireAmount(payload.amount), agency: agency,
+    state: agency === 'State' ? cleanState(payload.state) : '',
+    tax_year: cleanTaxYear(payload.taxYear) || Number(paidDate.slice(0, 4)) || '',
+    period: pickChoice(payload.period, TAX_PERIODS, 'Other'),
+    notes: clean(payload.notes), sync_source: clean(payload.syncSource || 'Online')
+  });
+  await audit(env, user.id, result.duplicate ? 'SAVE_TAX_PAYMENT_DUPLICATE' : 'SAVE_TAX_PAYMENT', paymentId);
+  return { ok: true, id: paymentId, duplicate: result.duplicate, message: 'Tax payment saved.' };
+}
+
+// Tax profile: a few per-user settings. Blank clears a value. Audit records which fields changed, never the values.
+async function saveTaxProfile(env, user, payload) {
+  payload = payload || {};
+  const values = {};
+  if ('filingStatus' in payload) values.filingStatus = pickChoice(payload.filingStatus, FILING_STATUSES, '');
+  if ('state' in payload) values.state = cleanState(payload.state);
+  ['w2Wages', 'w2Withholding'].forEach((k) => {
+    if (!(k in payload)) return;
+    const n = toNumber(payload[k]);
+    if (n !== '' && n < 0) throw new ApiError('W-2 amounts cannot be negative.');
+    values[k] = n === '' ? '' : String(roundMoney(n));
+  });
+  if ('reservePercent' in payload) {
+    const n = toNumber(payload.reservePercent);
+    if (n === '' || n < 0 || n > 60) throw new ApiError('Set-aside % must be between 0 and 60.');
+    values.reservePercent = String(n);
+  }
+  const keys = Object.keys(values);
+  if (!keys.length) throw new ApiError('Nothing to save.');
+  const stmts = keys.map((k) => env.DB.prepare(
+    'INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value'
+  ).bind(user.id, TAX_PROFILE_KEYS[k], values[k], 'Tax profile (user-entered).'));
+  await env.DB.batch(stmts);
+  await audit(env, user.id, 'SAVE_TAX_PROFILE', keys.join(','));
+  return { ok: true, message: 'Tax profile saved.', settings: await getSettings(env, user) };
+}
+
 async function saveFeedback(env, ctx, user, payload) {
   payload = payload || {};
   if (!clean(payload.message)) throw new ApiError('Feedback message is required.');
@@ -951,7 +1065,14 @@ async function updateLogbookEntry(env, user, payload) {
   const values = [];
   for (const key of Object.keys(config.fields)) {
     if (!Object.prototype.hasOwnProperty.call(updates, key)) continue;
-    const value = config.numberFields.indexOf(key) !== -1 ? toNumber(updates[key]) : clean(updates[key]);
+    let value = config.numberFields.indexOf(key) !== -1 ? toNumber(updates[key]) : clean(updates[key]);
+    if (config.choices && config.choices[key]) {
+      value = pickChoice(value, config.choices[key], null);
+      if (value === null) throw new ApiError('Pick one of the listed options.');
+    }
+    if (config.required && config.required.indexOf(key) !== -1) value = requireAmount(value);
+    if (key === 'state') value = cleanState(value);
+    if (key === 'taxYear') value = cleanTaxYear(value);
     sets.push(config.fields[key] + ' = ?');
     values.push(dbValue(value));
   }
@@ -1070,7 +1191,9 @@ async function getLogbook(env, user, limit) {
     work: await recent('work_log', mapWork),
     mileage: await recent('mileage', mapMileage),
     receipts: await recent('receipts', mapReceipt),
-    notes: await recent('notes', mapNote)
+    notes: await recent('notes', mapNote),
+    income: await recent('income', mapIncome),
+    taxPayments: await recent('tax_payments', mapTaxPayment)
   };
 }
 
@@ -1090,6 +1213,7 @@ async function getReportData(env, user, payload) {
   const receipts = (await allRows(env, user, 'receipts')).filter((r) => inRange(r.receipt_date || r.timestamp)).map(mapReceipt);
   const mileage = (await allRows(env, user, 'mileage')).filter((r) => inRange(r.trip_date || r.timestamp)).map(mapMileage);
   const taxNotes = (await allRows(env, user, 'tax_notes')).filter((r) => inRange(r.event_date || r.timestamp)).map(mapTaxNote);
+  const taxPayments = (await allRows(env, user, 'tax_payments')).filter((r) => inRange(r.paid_date || r.timestamp)).map(mapTaxPayment);
 
   return {
     generatedAt: nowStamp(env),
@@ -1102,7 +1226,8 @@ async function getReportData(env, user, payload) {
     work: sortReportRows(work),
     receipts: sortReportRows(receipts),
     mileage: sortReportRows(mileage),
-    taxNotes: sortReportRows(taxNotes)
+    taxNotes: sortReportRows(taxNotes),
+    taxPayments: sortReportRows(taxPayments)
   };
 }
 
@@ -1291,6 +1416,23 @@ function mapTaxNote(r) {
   return {
     type: 'tax', id: v(r.tax_event_id), timestamp: v(r.timestamp), title: v(r.type || 'Tax Note'),
     date: v(r.event_date), taxType: v(r.type), amount: v(r.amount), notes: v(r.notes), status: v(r.status)
+  };
+}
+
+function mapIncome(r) {
+  return {
+    type: 'income', id: v(r.income_id), timestamp: v(r.timestamp), title: v(r.payer || 'Income'),
+    date: v(r.paid_date), payer: v(r.payer), amount: v(r.amount), method: v(r.method),
+    form1099: v(r.form_1099), workEntryId: v(r.work_entry_id), notes: v(r.notes)
+  };
+}
+
+function mapTaxPayment(r) {
+  const who = r.agency === 'State' ? 'State' + (r.state ? ' (' + r.state + ')' : '') : v(r.agency || 'Tax');
+  return {
+    type: 'taxpay', id: v(r.payment_id), timestamp: v(r.timestamp),
+    title: who + ' tax payment', date: v(r.paid_date), amount: v(r.amount), agency: v(r.agency),
+    state: v(r.state), taxYear: v(r.tax_year), period: v(r.period), notes: v(r.notes)
   };
 }
 

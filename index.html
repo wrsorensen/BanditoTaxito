@@ -333,6 +333,7 @@
     .icon-end-work { --icon-url: url('assets/icons/icon-end-work.svg'); }
     .icon-logbook { --icon-url: url('assets/icons/icon-logbook.svg'); }
     .icon-reports { --icon-url: url('assets/icons/icon-reports.svg'); }
+    .icon-income { --icon-url: url('assets/icons/icon-income.svg'); }
 
     .tool-icon,
     .work-icon {
@@ -2231,6 +2232,7 @@
     .add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-bottom: 4px; }
     .add-item { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 1px solid rgba(197, 154, 69, 0.5); border-radius: 14px; background: #fffaf0; color: var(--ink); font: inherit; font-size: 15px; font-weight: 900; cursor: pointer; }
     .add-item .ui-icon { width: 32px; height: 32px; color: var(--primary); }
+    .add-item .add-svg { width: 26px; height: 26px; stroke-width: 1.8; color: var(--primary); }
     .add-item-work { grid-column: 1 / -1; flex-direction: row; gap: 12px; background: #f6e3dc; }
     @media (max-width: 350px) { .tab-btn { font-size: 10px; } .tab-btn .inline-svg { width: 22px; height: 22px; } .tab-add { flex-basis: 54px; width: 54px; height: 54px; } }
     /* v1.8.3: big spinner while AI reads a receipt */
@@ -2497,6 +2499,8 @@
         <button class="logbook-filter-btn" type="button" data-logbook-filter="mileage" onclick="setLogbookTypeFilter('mileage')">Mileage</button>
         <button class="logbook-filter-btn" type="button" data-logbook-filter="receipts" onclick="setLogbookTypeFilter('receipts')">Receipts</button>
         <button class="logbook-filter-btn" type="button" data-logbook-filter="notes" onclick="setLogbookTypeFilter('notes')">Notes</button>
+        <button class="logbook-filter-btn" type="button" data-logbook-filter="income" onclick="setLogbookTypeFilter('income')">Income</button>
+        <button class="logbook-filter-btn" type="button" data-logbook-filter="taxPayments" onclick="setLogbookTypeFilter('taxPayments')">Tax Paid</button>
       </div>
       <div class="logbook-summary-strip" id="logbookSummary" aria-label="Logbook record counts"></div>
       <p class="tiny" id="logbookStatus">Open this screen to load recent records.</p>
@@ -2524,6 +2528,16 @@
         <div class="logbook-section" data-logbook-section="notes">
           <h3 class="logbook-heading">Recent Notes / Photos</h3>
           <div id="logbookNotes" class="logbook-list"></div>
+        </div>
+
+        <div class="logbook-section" data-logbook-section="income">
+          <h3 class="logbook-heading">Recent Income</h3>
+          <div id="logbookIncome" class="logbook-list"></div>
+        </div>
+
+        <div class="logbook-section" data-logbook-section="taxPayments">
+          <h3 class="logbook-heading">Recent Tax Payments</h3>
+          <div id="logbookTaxPayments" class="logbook-list"></div>
         </div>
       </div>
     </section>
@@ -2881,7 +2895,6 @@
         <option>Quarterly review</option>
         <option>Receipt review</option>
         <option>Mileage review</option>
-        <option>Tax payment note</option>
         <option>CPA export note</option>
       </select>
       <label>Amount</label>
@@ -2890,6 +2903,88 @@
       <textarea id="taxNotes" placeholder="Example: Review mileage and receipts before tax deadline."></textarea>
       <div class="actions">
         <button class="btn" onclick="saveTaxForm()">Save Tax Note</button>
+        <button class="btn secondary" onclick="showView('homeView')">Cancel</button>
+      </div>
+    </section>
+
+    <section id="incomeView" class="card hidden">
+      <div class="section-head">
+        <h2 class="section-title">Add Income</h2>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
+      </div>
+      <p class="tiny">Money you were paid. Never enter bank or account numbers.</p>
+      <label for="incomeDate">Date Paid</label>
+      <input id="incomeDate" type="date">
+      <label for="incomePayer">Paid By</label>
+      <input id="incomePayer" list="clientList" placeholder="Company / client">
+      <label for="incomeAmount">Amount</label>
+      <input id="incomeAmount" inputmode="decimal" placeholder="0.00">
+      <label for="incomeMethod">How Paid</label>
+      <select id="incomeMethod">
+        <option>Direct deposit</option>
+        <option>Check</option>
+        <option>Cash</option>
+        <option>App (Venmo/Zelle/etc.)</option>
+        <option>Other</option>
+      </select>
+      <label for="income1099">Expect a 1099 for this?</label>
+      <select id="income1099">
+        <option>Not sure</option>
+        <option>Yes</option>
+        <option>No</option>
+      </select>
+      <label for="incomeNotes">Notes</label>
+      <textarea id="incomeNotes" placeholder="Example: Hitch Dec 4 to Dec 18"></textarea>
+      <div class="actions">
+        <button class="btn" onclick="saveIncomeForm()">Save Income</button>
+        <button class="btn secondary" onclick="showView('homeView')">Cancel</button>
+      </div>
+    </section>
+
+    <section id="taxPaymentView" class="card hidden">
+      <div class="section-head">
+        <h2 class="section-title">Add Tax Payment</h2>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
+      </div>
+      <p class="tiny">Estimated tax you already paid (IRS or state). Never enter bank or account numbers.</p>
+      <label for="taxPayDate">Date Paid</label>
+      <input id="taxPayDate" type="date">
+      <label for="taxPayAmount">Amount</label>
+      <input id="taxPayAmount" inputmode="decimal" placeholder="0.00">
+      <div class="row">
+        <div>
+          <label for="taxPayAgency">Paid To</label>
+          <select id="taxPayAgency" onchange="toggleTaxPayState()">
+            <option>Federal</option>
+            <option>State</option>
+          </select>
+        </div>
+        <div id="taxPayStateWrap" class="hidden">
+          <label for="taxPayState">State</label>
+          <input id="taxPayState" maxlength="2" placeholder="TX" autocapitalize="characters">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="taxPayYear">Tax Year</label>
+          <select id="taxPayYear"></select>
+        </div>
+        <div>
+          <label for="taxPayPeriod">Period</label>
+          <select id="taxPayPeriod">
+            <option>Q1</option>
+            <option>Q2</option>
+            <option>Q3</option>
+            <option>Q4</option>
+            <option>Extension</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <label for="taxPayNotes">Notes</label>
+      <textarea id="taxPayNotes" placeholder="Optional. Example: paid on IRS Direct Pay"></textarea>
+      <div class="actions">
+        <button class="btn" onclick="saveTaxPaymentForm()">Save Tax Payment</button>
         <button class="btn secondary" onclick="showView('homeView')">Cancel</button>
       </div>
     </section>
@@ -2922,6 +3017,7 @@
         <label class="report-option"><span>Work / Income</span><input type="checkbox" data-report-bucket="work"></label>
         <label class="report-option"><span>Receipts / Expenses</span><input type="checkbox" data-report-bucket="receipts" checked></label>
         <label class="report-option"><span>Mileage</span><input type="checkbox" data-report-bucket="mileage" checked></label>
+        <label class="report-option"><span>Tax Payments Made</span><input type="checkbox" data-report-bucket="taxPayments" checked></label>
         <label class="report-option"><span>Vehicle</span><input type="checkbox" data-report-bucket="vehicle"></label>
         <label class="report-option"><span>Reimbursements</span><input type="checkbox" data-report-bucket="reimbursements" checked></label>
         <label class="report-option"><span>CPA Review Flags</span><input type="checkbox" data-report-bucket="review" checked></label>
@@ -2977,6 +3073,8 @@
           <a class="btn secondary" href="/api/export?table=receipts">Receipts</a>
           <a class="btn secondary" href="/api/export?table=notes">Notes &amp; Photos</a>
           <a class="btn secondary" href="/api/export?table=tax_notes">Tax Notes</a>
+          <a class="btn secondary" href="/api/export?table=income">Income</a>
+          <a class="btn secondary" href="/api/export?table=tax_payments">Tax Payments</a>
         </div>
       </details>
       <div class="report-preview hidden" id="reportPreview"></div>
@@ -3005,6 +3103,11 @@
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('logbook')">
               <span class="settings-menu-icon"><span class="ui-icon icon-logbook" aria-hidden="true"></span></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Logbook Setup</span><span class="settings-menu-meta" id="settingsLogbookMeta">Default view and row density</span></span>
+              <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('taxProfile')">
+              <span class="settings-menu-icon"><span class="ui-icon icon-tax" aria-hidden="true"></span></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title">Tax profile</span><span class="settings-menu-meta" id="settingsTaxProfileMeta">Filing status, state, set-aside %</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
           </div>
@@ -3079,7 +3182,7 @@
         </div>
         <p class="settings-note">Choose the Logbook view this device opens first.</p>
         <div class="settings-list">
-          <label class="settings-option"><span>Default View</span><select id="logbookDefaultViewSetting"><option value="all">All</option><option value="work">Work</option><option value="mileage">Mileage</option><option value="receipts">Receipts</option><option value="notes">Notes</option></select></label>
+          <label class="settings-option"><span>Default View</span><select id="logbookDefaultViewSetting"><option value="all">All</option><option value="work">Work</option><option value="mileage">Mileage</option><option value="receipts">Receipts</option><option value="notes">Notes</option><option value="income">Income</option><option value="taxPayments">Tax Paid</option></select></label>
           <label class="settings-option"><span>Compact Rows</span><input type="checkbox" id="logbookCompactRowsSetting"></label>
         </div>
         <div class="settings-actions">
@@ -3088,6 +3191,40 @@
         </div>
       </section>
 
+
+      <section class="settings-panel hidden" data-settings-panel="taxProfile">
+        <div class="settings-head">
+          <div class="settings-head-main">
+            <button class="settings-back" type="button" onclick="showSettingsPanel('home')" aria-label="Back to settings">&lsaquo;</button>
+            <h2>Tax profile</h2>
+          </div>
+          <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
+        </div>
+        <p class="settings-note">Used later for set-aside estimates. Saved to your account. Bandito never asks for your SSN or bank numbers.</p>
+        <div class="settings-form">
+          <label for="taxProfileFiling">Filing status</label>
+          <select id="taxProfileFiling">
+            <option value="">Not set</option>
+            <option>Single</option>
+            <option>Married filing jointly</option>
+            <option>Married filing separately</option>
+            <option>Head of household</option>
+            <option>Qualifying surviving spouse</option>
+          </select>
+          <label for="taxProfileState">State you live in</label>
+          <input id="taxProfileState" maxlength="2" placeholder="TX" autocapitalize="characters">
+          <label for="taxProfileReserve">Set aside % of side income</label>
+          <input id="taxProfileReserve" inputmode="decimal" placeholder="25">
+          <label for="taxProfileW2Wages">Other W-2 wages this year <span class="tiny">(optional)</span></label>
+          <input id="taxProfileW2Wages" inputmode="decimal" placeholder="0.00">
+          <label for="taxProfileW2Withholding">Federal tax withheld from W-2 <span class="tiny">(optional)</span></label>
+          <input id="taxProfileW2Withholding" inputmode="decimal" placeholder="0.00">
+          <p class="tiny">Estimates only. Confirm with your tax preparer.</p>
+        </div>
+        <div class="settings-actions">
+          <button class="btn" type="button" id="taxProfileSaveButton" onclick="saveTaxProfileForm()">Save</button>
+        </div>
+      </section>
 
       <section class="settings-panel hidden" data-settings-panel="data">
         <div class="settings-head">
@@ -3224,6 +3361,8 @@
         <button type="button" class="add-item" onclick="addSheetGo('receiptView')"><span class="ui-icon tool-icon icon-receipt" aria-hidden="true"></span><span>Receipt</span></button>
         <button type="button" class="add-item" onclick="addSheetGo('mileageView')"><span class="ui-icon tool-icon icon-mileage" aria-hidden="true"></span><span>Mileage</span></button>
         <button type="button" class="add-item" onclick="addSheetGo('noteView')"><span class="ui-icon tool-icon icon-note-photo" aria-hidden="true"></span><span>Note / Photo</span></button>
+        <button type="button" class="add-item" onclick="addSheetGo('incomeView')"><span class="ui-icon tool-icon icon-income" aria-hidden="true"></span><span>Income</span></button>
+        <button type="button" class="add-item" onclick="addSheetGo('taxPaymentView')"><svg class="inline-svg add-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18"></path><path d="M12 3l9 5H3z"></path><path d="M5 10v8"></path><path d="M9.5 10v8"></path><path d="M14.5 10v8"></path><path d="M19 10v8"></path><path d="M3 21h18"></path></svg><span>Tax Payment</span></button>
         <button type="button" class="add-item" onclick="addSheetGo('taxView')"><span class="ui-icon tool-icon icon-tax" aria-hidden="true"></span><span>Tax Helper</span></button>
         <button type="button" class="add-item add-item-work" onclick="addSheetGo('work')"><span class="ui-icon work-icon icon-start-work" aria-hidden="true"></span><span id="addSheetWorkLabel">Start Work</span></button>
       </div>
@@ -3309,6 +3448,13 @@
             <div class="logbook-edit-field full" data-logbook-edit-field="purpose"><label for="logbookEditPurpose">Purpose</label><select id="logbookEditPurpose" onchange="toggleLogbookEditPurposeOther()"><option>Business/job travel</option><option>Client site visit</option><option>Supplies / parts run</option><option>Training / meeting</option><option>Other</option></select><input id="logbookEditPurposeOther" class="hidden" placeholder="Describe the purpose" style="margin-top:8px;"></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="noteType"><label for="logbookEditNoteType">Type</label><select id="logbookEditNoteType"><option>Note</option><option>Photo proof</option><option>Issue</option><option>Delay</option><option>Safety concern</option></select></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="note"><label for="logbookEditNote">Note</label><textarea id="logbookEditNote"></textarea></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="payer"><label for="logbookEditPayer">Paid By</label><input id="logbookEditPayer" list="clientList"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="method"><label for="logbookEditMethod">How Paid</label><select id="logbookEditMethod"><option>Direct deposit</option><option>Check</option><option>Cash</option><option>App (Venmo/Zelle/etc.)</option><option>Other</option></select></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="form1099"><label for="logbookEdit1099">Expect a 1099?</label><select id="logbookEdit1099"><option>Not sure</option><option>Yes</option><option>No</option></select></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="agency"><label for="logbookEditAgency">Paid To</label><select id="logbookEditAgency" onchange="toggleLogbookEditTaxState()"><option>Federal</option><option>State</option></select></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="taxState"><label for="logbookEditTaxState">State</label><input id="logbookEditTaxState" maxlength="2" autocapitalize="characters" placeholder="TX"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="taxYear"><label for="logbookEditTaxYear">Tax Year</label><input id="logbookEditTaxYear" inputmode="numeric" maxlength="4"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="period"><label for="logbookEditPeriod">Period</label><select id="logbookEditPeriod"><option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option><option>Extension</option><option>Other</option></select></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="notes"><label for="logbookEditNotes">Notes</label><textarea id="logbookEditNotes"></textarea></div>
           </div>
           <div class="actions">
@@ -3343,7 +3489,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.11.5';
+    const UI_VERSION = 'v1.12.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4043,6 +4189,7 @@
       });
       if (name === 'dashboard') setDashboardPreferenceInputs(getDashboardPreferences());
       if (name === 'logbook') setLogbookPreferenceInputs(getLogbookPreferences());
+      if (name === 'taxProfile') fillTaxProfileForm();
       updateSettingsSummaries();
       const sheet = document.querySelector('#appSettings .settings-sheet');
       if (sheet) sheet.scrollTop = 0;
@@ -4059,6 +4206,8 @@
       const logbookPrefs = getLogbookPreferences();
       const logbookMeta = document.getElementById('settingsLogbookMeta');
       if (logbookMeta) logbookMeta.textContent = logbookViewLabel(logbookPrefs.defaultView) + (logbookPrefs.compactRows ? ' - compact rows' : ' - comfortable rows');
+      const taxMeta = document.getElementById('settingsTaxProfileMeta');
+      if (taxMeta) taxMeta.textContent = taxProfileSummary();
 
       const queueCount = getQueue().length;
       const connectionText = !navigator.onLine ? 'Offline' : (backendOkay ? 'Connected' : 'Checking');
@@ -4406,7 +4555,7 @@
 
     function showView(id, options) {
       options = options || {};
-      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'reportView', 'logbookView', 'calendarView'];
+      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView'];
       if (!options.keepCalendarDay) closeCalendarDay(options.fromBack === true);
       views.forEach(function(viewId) {
         document.getElementById(viewId).classList.toggle('hidden', viewId !== id);
@@ -4420,6 +4569,7 @@
         applyReceiptContextDefaults();
       }
       if (id === 'reportView') setDefaultReportDates();
+      if (id === 'taxPaymentView') prepTaxPaymentForm();
       if (id === 'calendarView') renderCalendarMonth();
       if (id === 'homeView') refreshCalendarWeek();
       if (id === 'startWorkView') applyWorkEntryMode(getWorkEntryMode());
@@ -4689,7 +4839,7 @@
     }
 
     /* ---------- Tap outside a screen to go back Home ---------- */
-    const FORM_VIEWS = ['startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView'];
+    const FORM_VIEWS = ['startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView'];
     let currentViewId = 'homeView';
     let viewSnapshot = null;
 
@@ -5310,6 +5460,131 @@
       showView('homeView');
     }
 
+    // v1.12.0: Income + tax payments made.
+    function positiveAmount(id) {
+      const n = numberVal(id);
+      return n !== '' && n > 0 ? n : '';
+    }
+
+    function saveIncomeForm() {
+      const amount = positiveAmount('incomeAmount');
+      if (amount === '') { toast('Enter the amount you were paid.'); return; }
+      const payload = {
+        paidDate: val('incomeDate') || today(),
+        payer: val('incomePayer'),
+        amount: amount,
+        method: val('incomeMethod'),
+        form1099: val('income1099'),
+        notes: val('incomeNotes')
+      };
+      submitOrQueue('income', payload, 'Income saved.');
+      clearIncomeForm();
+      showView('homeView');
+    }
+
+    function taxProfileState() {
+      return String((appState.settings && appState.settings.taxState) || '').toUpperCase();
+    }
+
+    // Tax year list: last year, this year, next year. Q4 estimates are paid in January for the year before.
+    function prepTaxPaymentForm() {
+      const select = document.getElementById('taxPayYear');
+      if (select && !select.options.length) {
+        const y = new Date().getFullYear();
+        [y - 1, y, y + 1].forEach(function(n) { select.add(new Option(String(n), String(n))); });
+        select.value = String(new Date().getMonth() === 0 ? y - 1 : y);
+        // Best guess at the period being paid (IRS schedule: Q1 Apr, Q2 Jun, Q3 Sep, Q4 Jan). Always editable.
+        const m = new Date().getMonth();
+        const period = m === 0 ? 'Q4' : (m <= 3 ? 'Q1' : (m <= 5 ? 'Q2' : (m <= 8 ? 'Q3' : 'Q4')));
+        const periodSelect = document.getElementById('taxPayPeriod');
+        if (periodSelect) periodSelect.value = period;
+      }
+      const state = document.getElementById('taxPayState');
+      if (state && !state.value) state.value = taxProfileState();
+      toggleTaxPayState();
+    }
+
+    function toggleTaxPayState() {
+      const wrap = document.getElementById('taxPayStateWrap');
+      if (wrap) wrap.classList.toggle('hidden', val('taxPayAgency') !== 'State');
+    }
+
+    function saveTaxPaymentForm() {
+      const amount = positiveAmount('taxPayAmount');
+      if (amount === '') { toast('Enter the amount you paid.'); return; }
+      const agency = val('taxPayAgency') || 'Federal';
+      const state = val('taxPayState').toUpperCase().replace(/[^A-Z]/g, '');
+      if (agency === 'State' && state.length !== 2) { toast('Enter the 2-letter state, like TX.'); return; }
+      const payload = {
+        paidDate: val('taxPayDate') || today(),
+        amount: amount,
+        agency: agency,
+        state: agency === 'State' ? state : '',
+        taxYear: val('taxPayYear'),
+        period: val('taxPayPeriod'),
+        notes: val('taxPayNotes')
+      };
+      submitOrQueue('taxPayment', payload, 'Tax payment saved.');
+      clearTaxPaymentForm();
+      showView('homeView');
+    }
+
+    function clearIncomeForm() {
+      ['incomePayer', 'incomeAmount', 'incomeNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
+      document.getElementById('incomeMethod').value = 'Direct deposit';
+      document.getElementById('income1099').value = 'Not sure';
+      document.getElementById('incomeDate').value = today();
+    }
+
+    function clearTaxPaymentForm() {
+      ['taxPayAmount', 'taxPayNotes', 'taxPayState'].forEach(function(id) { document.getElementById(id).value = ''; });
+      document.getElementById('taxPayAgency').value = 'Federal';
+      document.getElementById('taxPayDate').value = today();
+    }
+
+    // Tax profile (Settings): saved on the server per user. No SSN or bank numbers.
+    function fillTaxProfileForm() {
+      const st = appState.settings || {};
+      setSelectValueWithFallback('taxProfileFiling', st.taxFilingStatus || '');
+      setInputValue('taxProfileState', st.taxState || '');
+      setInputValue('taxProfileW2Wages', st.taxW2Wages || '');
+      setInputValue('taxProfileW2Withholding', st.taxW2Withholding || '');
+      setInputValue('taxProfileReserve', st.taxReservePercent === undefined || st.taxReservePercent === '' ? '25' : st.taxReservePercent);
+    }
+
+    function saveTaxProfileForm() {
+      const state = val('taxProfileState').toUpperCase().replace(/[^A-Z]/g, '');
+      if (state && state.length !== 2) { toast('Enter the 2-letter state, like TX.'); return; }
+      const reserve = numberVal('taxProfileReserve');
+      if (reserve === '' || reserve < 0 || reserve > 60) { toast('Set-aside % must be 0 to 60.'); return; }
+      const payload = {
+        filingStatus: val('taxProfileFiling'),
+        state: state,
+        w2Wages: numberVal('taxProfileW2Wages'),
+        w2Withholding: numberVal('taxProfileW2Withholding'),
+        reservePercent: reserve
+      };
+      const button = document.getElementById('taxProfileSaveButton');
+      if (button) button.disabled = true;
+      postToGas('saveTaxProfile', payload).then(function(res) {
+        if (res && res.settings) appState.settings = res.settings;
+        updateSettingsSummaries();
+        showSettingsPanel('home');
+        toast('Tax profile saved.');
+      }).catch(function(err) {
+        toast('Not saved: ' + ((err && err.message) || 'try again.'));
+      }).then(function() {
+        if (button) button.disabled = false;
+      });
+    }
+
+    function taxProfileSummary() {
+      const st = appState.settings || {};
+      const parts = [st.taxFilingStatus, st.taxState].filter(Boolean);
+      parts.push('set aside ' + (st.taxReservePercent || '25') + '%');
+      return parts.join(' - ');
+    }
+
     function saveFeedbackForm() {
       const message = val('feedbackMessage');
       const status = document.getElementById('feedbackStatus');
@@ -5393,7 +5668,8 @@
     // Every record gets its ID on the phone, so a retried save can never make a duplicate.
     const CLIENT_ID_FIELDS = {
       workLog: ['entryId', 'WORK'], mileage: ['mileageId', 'MILE'], receipt: ['receiptId', 'RCPT'],
-      notePhoto: ['noteId', 'NOTE'], taxNote: ['taxEventId', 'TAX'], feedback: ['feedbackId', 'FDBK']
+      notePhoto: ['noteId', 'NOTE'], taxNote: ['taxEventId', 'TAX'], feedback: ['feedbackId', 'FDBK'],
+      income: ['incomeId', 'INC'], taxPayment: ['paymentId', 'TXP']
     };
     function ensureClientId(type, payload) {
       const field = CLIENT_ID_FIELDS[type];
@@ -5777,6 +6053,7 @@
       if (buckets.indexOf('work') !== -1) sections.push(renderReportWork(report.work || []));
       if (buckets.indexOf('receipts') !== -1) sections.push(renderReportReceipts(report));
       if (buckets.indexOf('mileage') !== -1) sections.push(renderReportMileage(report.mileage || []));
+      if (buckets.indexOf('taxPayments') !== -1) sections.push(renderReportTaxPayments(report.taxPayments || []));
       if (buckets.indexOf('vehicle') !== -1) sections.push(renderReportVehicle(report.receipts || [], report.reviewFlags || []));
       if (buckets.indexOf('reimbursements') !== -1) sections.push(renderReportReimbursements(report.reimbursements || {}, report.receipts || []));
       if (buckets.indexOf('review') !== -1) sections.push(renderReportFlags(report.reviewFlags || []));
@@ -5898,6 +6175,13 @@
       });
     }
 
+    function renderReportTaxPayments(rows) {
+      const total = (rows || []).reduce(function(sum, row) { return sum + (Number(row.amount) || 0); }, 0);
+      return reportSection('Tax Payments Made' + (rows && rows.length ? ' (' + money(total) + ')' : ''), rows, ['Date Paid', 'Paid To', 'Tax Year', 'Period', 'Amount'], function(row) {
+        return [formatReportDate(row.date), row.agency === 'State' ? 'State' + (row.state ? ' (' + row.state + ')' : '') : row.agency, row.taxYear, row.period, money(row.amount)];
+      }, 'No tax payments in this range.');
+    }
+
     function renderReportVehicle(receipts, flags) {
       const ids = {};
       (flags || []).filter(function(flag) { return flag.bucket === 'Vehicle'; }).forEach(function(flag) {
@@ -6015,6 +6299,8 @@
       renderLogbookGroup('logbookMileage', visibleData.mileage || [], activeLogbookFilter ? 'No matching mileage records.' : 'No mileage records yet.');
       renderLogbookGroup('logbookReceipts', visibleData.receipts || [], activeLogbookFilter ? 'No matching receipts.' : 'No receipt records yet.');
       renderLogbookGroup('logbookNotes', visibleData.notes || [], activeLogbookFilter ? 'No matching notes/photos.' : 'No notes/photos yet.');
+      renderLogbookGroup('logbookIncome', visibleData.income || [], activeLogbookFilter ? 'No matching income.' : 'No income yet. Use + then Income.');
+      renderLogbookGroup('logbookTaxPayments', visibleData.taxPayments || [], activeLogbookFilter ? 'No matching tax payments.' : 'No tax payments yet. Use + then Tax Payment.');
     }
 
     function applyLogbookPreferences() {
@@ -6053,12 +6339,14 @@
         work: (data.work || []).length,
         mileage: (data.mileage || []).length,
         receipts: (data.receipts || []).length,
-        notes: (data.notes || []).length
+        notes: (data.notes || []).length,
+        income: (data.income || []).length,
+        taxPayments: (data.taxPayments || []).length
       };
       summary.innerHTML = '';
       summary.classList.add('hidden');
-      const labels = { all: 'All', work: 'Work', mileage: 'Mileage', receipts: 'Receipts', notes: 'Notes' };
-      counts.all = counts.work + counts.mileage + counts.receipts + counts.notes;
+      const labels = { all: 'All', work: 'Work', mileage: 'Mileage', receipts: 'Receipts', notes: 'Notes', income: 'Income', taxPayments: 'Tax Paid' };
+      counts.all = counts.work + counts.mileage + counts.receipts + counts.notes + counts.income + counts.taxPayments;
       document.querySelectorAll('[data-logbook-filter]').forEach(function(button) {
         const key = button.getAttribute('data-logbook-filter');
         button.textContent = labels[key] + ' (' + (counts[key] || 0) + ')';
@@ -6070,7 +6358,7 @@
     }
 
     function logbookViewLabel(value) {
-      return { all: 'All records', work: 'Work', mileage: 'Mileage', receipts: 'Receipts', notes: 'Notes' }[value] || 'All records';
+      return { all: 'All records', work: 'Work', mileage: 'Mileage', receipts: 'Receipts', notes: 'Notes', income: 'Income', taxPayments: 'Tax Paid' }[value] || 'All records';
     }
 
     function filterLogbookForIssue(data, issueKey) {
@@ -6079,7 +6367,9 @@
         work: (data.work || []).filter(function(item) { return reviewIssueMatchesItem(issueKey, item); }),
         mileage: (data.mileage || []).filter(function(item) { return reviewIssueMatchesItem(issueKey, item); }),
         receipts: (data.receipts || []).filter(function(item) { return reviewIssueMatchesItem(issueKey, item); }),
-        notes: []
+        notes: [],
+        income: [],
+        taxPayments: []
       };
     }
 
@@ -6290,7 +6580,7 @@
     }
 
     function labelForLogbookType(type) {
-      return { work: 'Work Log', mileage: 'Mileage', receipt: 'Receipt', note: 'Note / Photo' }[type] || 'Record';
+      return { work: 'Work Log', mileage: 'Mileage', receipt: 'Receipt', note: 'Note / Photo', income: 'Income', taxpay: 'Tax Payment' }[type] || 'Record';
     }
 
     function closeLogbookControls(fromBack) {
@@ -6322,7 +6612,9 @@
         work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'startOdometer', 'endOdometer', 'miles', 'from', 'to', 'purpose', 'reimbursed', 'notes'],
         receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'receiptMore', 'notes'],
-        note: ['client', 'site', 'date', 'noteType', 'note', 'status']
+        note: ['client', 'site', 'date', 'noteType', 'note', 'status'],
+        income: ['date', 'payer', 'amount', 'method', 'form1099', 'notes'],
+        taxpay: ['date', 'amount', 'agency', 'taxState', 'taxYear', 'period', 'notes']
       };
       const visibleFields = fieldsByType[item.type] || [];
       document.querySelectorAll('[data-logbook-edit-field]').forEach(function(field) {
@@ -6365,6 +6657,14 @@
       setSelectValueWithFallback('logbookEditNoteType', item.noteType || 'Note');
       setInputValue('logbookEditNote', item.note);
       setInputValue('logbookEditNotes', item.notes);
+      setInputValue('logbookEditPayer', item.payer);
+      setSelectValueWithFallback('logbookEditMethod', item.method || 'Other');
+      setSelectValueWithFallback('logbookEdit1099', item.form1099 || 'Not sure');
+      setSelectValueWithFallback('logbookEditAgency', item.agency || 'Federal');
+      setInputValue('logbookEditTaxState', item.state);
+      setInputValue('logbookEditTaxYear', item.taxYear);
+      setSelectValueWithFallback('logbookEditPeriod', item.period || 'Other');
+      if (item.type === 'taxpay') toggleLogbookEditTaxState();
       showLogbookControlPanel('edit');
     }
 
@@ -6419,6 +6719,11 @@
       setInputValue('logbookEditMiles', miles);
     }
 
+    function toggleLogbookEditTaxState() {
+      const field = document.querySelector('[data-logbook-edit-field="taxState"]');
+      if (field) field.classList.toggle('hidden', val('logbookEditAgency') !== 'State');
+    }
+
     function setInputValue(id, value) {
       const input = document.getElementById(id);
       if (input) input.value = value === null || value === undefined ? '' : String(value);
@@ -6457,10 +6762,27 @@
         note: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
           noteType: val('logbookEditNoteType'), note: val('logbookEditNote'), status: val('logbookEditStatus')
+        },
+        income: {
+          date: val('logbookEditDate'), payer: val('logbookEditPayer'), amount: val('logbookEditAmount'),
+          method: val('logbookEditMethod'), form1099: val('logbookEdit1099'), notes: val('logbookEditNotes')
+        },
+        taxpay: {
+          date: val('logbookEditDate'), amount: val('logbookEditAmount'), agency: val('logbookEditAgency'),
+          state: val('logbookEditAgency') === 'State' ? val('logbookEditTaxState').toUpperCase() : '',
+          taxYear: val('logbookEditTaxYear'), period: val('logbookEditPeriod'), notes: val('logbookEditNotes')
         }
       };
       const updates = updatesByType[item.type];
       if (!updates) return;
+      if ((item.type === 'income' || item.type === 'taxpay') && !(Number(String(updates.amount).replace(/[^0-9.]/g, '')) > 0)) {
+        toast('Enter an amount greater than 0.');
+        return;
+      }
+      if (item.type === 'taxpay' && updates.agency === 'State' && !/^[A-Z]{2}$/.test(updates.state)) {
+        toast('Enter the 2-letter state, like TX.');
+        return;
+      }
       if (item.type === 'mileage') {
         if (updates.startOdometer && updates.endOdometer && Number(updates.endOdometer) < Number(updates.startOdometer)) {
           toast('End odometer is lower than start odometer.');
@@ -6546,6 +6868,8 @@
       if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
       if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.reimbursable ? 'Reimbursable: ' + item.reimbursable : ''].filter(Boolean).join(' - ');
       if (item.type === 'note') return [item.client, item.site, item.status].filter(Boolean).join(' - ');
+      if (item.type === 'income') return [money(item.amount), item.method, item.form1099 === 'Yes' ? '1099 expected' : ''].filter(Boolean).join(' - ');
+      if (item.type === 'taxpay') return [money(item.amount), [item.taxYear, item.period].filter(Boolean).join(' ')].filter(Boolean).join(' - ');
       return '';
     }
 
@@ -6592,6 +6916,22 @@
         addDetail(rows, 'Reimbursable', item.reimbursable);
         addDetail(rows, 'Notes', item.notes);
         if (item.fileUrl) rows.push('<div><strong>Receipt / Invoice File:</strong> <a href="' + escapeAttr(item.fileUrl) + '" target="_blank" rel="noopener">Open upload</a></div>');
+      }
+
+      if (item.type === 'income') {
+        addDetail(rows, 'Paid By', item.payer);
+        addDetail(rows, 'Amount', item.amount ? money(item.amount) : '');
+        addDetail(rows, 'How Paid', item.method);
+        addDetail(rows, '1099 Expected', item.form1099);
+        addDetail(rows, 'Notes', item.notes);
+      }
+
+      if (item.type === 'taxpay') {
+        addDetail(rows, 'Paid To', item.agency === 'State' ? 'State' + (item.state ? ' (' + item.state + ')' : '') : item.agency);
+        addDetail(rows, 'Amount', item.amount ? money(item.amount) : '');
+        addDetail(rows, 'Tax Year', item.taxYear);
+        addDetail(rows, 'Period', item.period);
+        addDetail(rows, 'Notes', item.notes);
       }
 
       if (item.type === 'note') {
@@ -7467,7 +7807,7 @@
     }
 
     function setDefaultDates() {
-      const dateFields = ['startWorkDate', 'endWorkDate', 'workStartDate', 'workEndDate', 'receiptDate', 'mileageDate', 'noteDate', 'taxDate'];
+      const dateFields = ['startWorkDate', 'endWorkDate', 'workStartDate', 'workEndDate', 'receiptDate', 'mileageDate', 'noteDate', 'taxDate', 'incomeDate', 'taxPayDate'];
       dateFields.forEach(function(id) {
         const el = document.getElementById(id);
         if (el && !el.value) el.value = today();
