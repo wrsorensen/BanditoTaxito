@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.8.0';
+const API_VERSION = 'api-v1.8.1';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -344,6 +344,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveIncome') return saveIncome(env, user, payload);
   if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
   if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
+  if (action === 'readTaxForm') return readTaxForm(env, user, payload);
   if (action === 'saveFeedback') return saveFeedback(env, ctx, user, payload);
 
   if (action === 'syncQueuedItems') {
@@ -1541,6 +1542,14 @@ async function callGeminiReceiptDraft(env, filePayloads) {
     'Example shape: {"vendor":"","receiptDate":"","invoiceNumber":"","subtotal":0,"salesTax":0,"totalAmount":0,"paymentMethod":"Unknown","cardLast4":"","category":"Other","client":"","site":"","notes":"","reimbursable":"Unknown","confidence":0,"needsCpaReview":true,"cpaReviewReason":"","missingFields":[]}'
   ].join(' ');
 
+  return sanitizeReceiptAiDraft(await callGeminiJson(env, model, prepared, prompt));
+}
+
+// Sends files + a prompt to Gemini and returns the parsed JSON object it answers with.
+// Same model chain and time limits as receipt AI. Nothing is stored here.
+async function callGeminiJson(env, model, prepared, prompt) {
+  const apiKey = clean(env.GEMINI_API_KEY);
+  if (!apiKey) throw new Error('CONFIG_MISSING');
   const parts = prepared.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.base64 } }));
   parts.push({ text: prompt });
 
@@ -1596,7 +1605,48 @@ async function callGeminiReceiptDraft(env, filePayloads) {
     logAiFailure('BAD_JSON', model, modelText);
     throw new Error('GEMINI_BAD_JSON');
   }
-  return sanitizeReceiptAiDraft(rawDraft);
+  return rawDraft;
+}
+
+// api-v1.8.1: read a W-2 or W-4 to fill the Tax profile. The file is sent to Gemini and then dropped:
+// it is never saved to R2 or D1, and only these few fields come back. SSN, EIN, names and addresses are never returned.
+async function readTaxForm(env, user, payload) {
+  payload = payload || {};
+  let model = clean(env.GEMINI_RECEIPT_MODEL) || RECEIPT_AI.defaultModel;
+  if (!/^[a-zA-Z0-9._-]+$/.test(model)) model = RECEIPT_AI.defaultModel;
+  try {
+    const prepared = validateReceiptAiFiles(normalizeReceiptAiFiles(payload).slice(0, 2));
+    const prompt = [
+      'The attached image(s) or PDF show a US tax form: either a Form W-2 (Wage and Tax Statement) or a Form W-4 (Employee\'s Withholding Certificate).',
+      'Return one JSON object only, no markdown or extra text, with exactly these keys: formType, taxYear, wages, federalWithheld, stateCode, filingStatus, confidence.',
+      'formType: exactly "W-2", "W-4", or "Other".',
+      'taxYear: 4-digit year printed on the form, otherwise 0.',
+      'wages: W-2 box 1 (Wages, tips, other compensation) as a number, otherwise 0. If several W-2s are shown, add their box 1 amounts.',
+      'federalWithheld: W-2 box 2 (Federal income tax withheld) as a number, otherwise 0. Add them if several W-2s are shown.',
+      'stateCode: 2-letter state from W-2 box 15, or the state in the W-4 address, otherwise empty string.',
+      'filingStatus: from W-4 Step 1(c) checkbox, exactly one of "Single", "Married filing jointly", "Head of household", or empty string. On a W-4, "Single or Married filing separately" maps to "Single"; "Married filing jointly or Qualifying surviving spouse" maps to "Married filing jointly". For a W-2 use empty string.',
+      'confidence: integer 0 to 100.',
+      'Never return a Social Security number, EIN, control number, name, or street address.'
+    ].join(' ');
+    const raw = await callGeminiJson(env, model, prepared, prompt);
+    const formType = pickChoice(raw.formType, ['W-2', 'W-4', 'Other'], 'Other');
+    const money = (x) => { const n = roundMoney(x); return n === '' || n === 0 ? '' : n; };
+    const result = {
+      formType: formType,
+      taxYear: cleanTaxYear(raw.taxYear) || '',
+      wages: formType === 'W-2' ? money(raw.wages) : '',
+      federalWithheld: formType === 'W-2' ? money(raw.federalWithheld) : '',
+      stateCode: cleanState(raw.stateCode),
+      filingStatus: formType === 'W-4' ? pickChoice(raw.filingStatus, FILING_STATUSES, '') : '',
+      confidence: Math.max(0, Math.min(100, Math.round(Number(raw.confidence) || 0)))
+    };
+    await audit(env, user.id, 'READ_TAX_FORM', formType);
+    return { ok: true, form: result };
+  } catch (err) {
+    const m = String((err && err.message) || err);
+    console.log('BT_TAX_FORM_FAILED ' + m.slice(0, 200));
+    return { ok: false, message: taxFormErrorText(m) };
+  }
 }
 
 function extractJsonText(text) {
@@ -1779,6 +1829,16 @@ function safeReceiptAiErrorText(m) {
   if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'Receipt file is too large for AI reading (6 MB max). Use a smaller file or continue manually.';
   if (m.indexOf('GEMINI_BLOCKED') !== -1) return 'Gemini could not analyze this image. Manual entry remains available.';
   return 'AI could not read this receipt. Manual entry remains available.';
+}
+
+function taxFormErrorText(m) {
+  if (m.indexOf('CONFIG_MISSING') !== -1) return 'AI reading is not set up (Gemini key missing). Type the numbers in instead.';
+  if (m.indexOf('GEMINI_TIMEOUT') !== -1 || m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is busy or slow right now. Try again in a minute, or type the numbers in.';
+  if (m.indexOf('GEMINI_HTTP_429') !== -1) return 'Gemini free-tier limit reached. Try again later, or type the numbers in.';
+  if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'Use a JPG, PNG or WebP photo, or a PDF.';
+  if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'That file is too large (6 MB max). Try a photo instead.';
+  if (m.indexOf('IMAGE_MISSING') !== -1) return 'Pick a photo or PDF of the form first.';
+  return 'AI could not read this form. Try a clearer photo, or type the numbers in.';
 }
 
 /* ------------------------------------------------------------------ */

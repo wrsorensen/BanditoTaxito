@@ -3216,6 +3216,9 @@
         </div>
         <p class="settings-note">Used later for set-aside estimates. Saved to your account. Bandito never asks for your SSN or bank numbers.</p>
         <div class="settings-form">
+          <label class="file-drop" for="taxFormFile"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Fill from a W-2 or W-4</span><span class="file-drop-name" id="taxFormFileName">Photo or PDF. Read once, never saved.</span></span></label>
+          <input id="taxFormFile" class="file-input-hidden" type="file" accept="image/*,application/pdf" onchange="readTaxFormFile()">
+          <p class="tiny" id="taxFormStatus">Tip: cover your SSN before taking the photo.</p>
           <label for="taxProfileFiling">Filing status</label>
           <select id="taxProfileFiling">
             <option value="">Not set</option>
@@ -3511,7 +3514,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.12.1';
+    const UI_VERSION = 'v1.13.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -5599,6 +5602,41 @@
         toast('Not saved: ' + ((err && err.message) || 'try again.'));
       }).then(function() {
         if (button) button.disabled = false;
+      });
+    }
+
+    // v1.13.0: read a W-2 or W-4 with AI and fill the form. Nothing is saved until the user taps Save.
+    function readTaxFormFile() {
+      const input = document.getElementById('taxFormFile');
+      const status = document.getElementById('taxFormStatus');
+      const files = getInputFiles(input).slice(0, 2);
+      if (!files.length) return;
+      const setStatus = function(text) { if (status) status.textContent = text; };
+      setStatus('Reading your form... this can take up to a minute.');
+      prepareReceiptAiFiles(files, function(payloads) {
+        if (input) input.value = '';
+        if (!payloads.length) { setStatus('Could not open that file. Try another photo.'); return; }
+        apiFetch('POST', 'readTaxForm', { files: payloads }, 90000).then(function(res) {
+          const f = (res && res.form) || {};
+          if (f.formType !== 'W-2' && f.formType !== 'W-4') {
+            appConfirm({ title: 'Not a W-2 or W-4', text: 'Bandito could not find a W-2 or W-4 in that file. Try a clearer photo, or type the numbers in.', ok: 'OK', single: true });
+            setStatus('Tip: cover your SSN before taking the photo.');
+            return;
+          }
+          const filled = [];
+          if (f.wages !== '' && f.wages !== undefined) { setInputValue('taxProfileW2Wages', f.wages); filled.push('wages'); }
+          if (f.federalWithheld !== '' && f.federalWithheld !== undefined) { setInputValue('taxProfileW2Withholding', f.federalWithheld); filled.push('withholding'); }
+          if (f.stateCode) { setInputValue('taxProfileState', f.stateCode); filled.push('state'); }
+          if (f.filingStatus) { setSelectValueWithFallback('taxProfileFiling', f.filingStatus); filled.push('filing status'); }
+          const label = (f.taxYear ? f.taxYear + ' ' : '') + f.formType;
+          setStatus(filled.length
+            ? 'Filled ' + filled.join(', ') + ' from your ' + label + '. Check them, then tap Save.' + (f.confidence && f.confidence < 70 ? ' (Low confidence, double-check.)' : '')
+            : 'Read your ' + label + ' but found nothing to fill. Type the numbers in.');
+        }).catch(function(err) {
+          if (err && (err.needsSignIn || err.notInvited)) return;
+          setStatus('Tip: cover your SSN before taking the photo.');
+          appConfirm({ title: 'Could not read the form', text: (err && err.message) || 'Try again, or type the numbers in.', ok: 'OK', single: true });
+        });
       });
     }
 
