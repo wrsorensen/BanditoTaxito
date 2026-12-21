@@ -2256,6 +2256,67 @@
       animation: btAiSpin 0.8s linear infinite;
     }
     @keyframes btAiSpin { to { transform: rotate(360deg); } }
+
+    /* ---------- v1.11.0 Admin screen (same layout as PV Dogleg admin) ---------- */
+    .header-admin-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 11px; border: 0; border-radius: 999px; background: #f3d9a4; color: #2b241c; font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+    .header-admin-btn .header-svg { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: none; color: #2b241c; }
+    .header-admin-btn:active { transform: translateY(1px); }
+    body.has-admin-btn .brand-header-main { grid-template-columns: minmax(0, 1fr) auto; }
+    body.has-admin-btn .header-shortcuts { flex-direction: row; align-items: center; gap: 4px; padding-top: 6px; }
+    .admin-screen { position: fixed; inset: 0; z-index: 50; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg); color: var(--ink); }
+    .admin-topbar { position: sticky; top: 0; z-index: 2; background: var(--primary); border-bottom: 2px solid var(--gold); padding-top: env(safe-area-inset-top); }
+    .admin-topbar-inner { max-width: 760px; margin: 0 auto; min-height: 56px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .admin-brand { margin: 0; font-size: 20px; font-weight: 900; color: #fff4e0; letter-spacing: 0.01em; }
+    .admin-brand span { font-size: 15px; color: #f3d9a4; }
+    .admin-open-app { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: #fff4e0; font: inherit; font-size: 15px; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .admin-wrap { max-width: 720px; margin: 0 auto; padding: 16px 12px calc(28px + env(safe-area-inset-bottom)); }
+    .admin-card { margin-bottom: 14px; padding: 16px; background: var(--card); border: 1px solid rgba(212, 179, 125, 0.7); border-radius: 14px; }
+    .admin-card h3 { margin: 0 0 10px; font-size: 20px; font-weight: 900; color: var(--ink); }
+    .admin-requests-card { border: 2px solid var(--gold); }
+    .admin-add-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .admin-field label { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 800; color: var(--muted); }
+    .admin-field input { width: 100%; min-height: 46px; margin: 0; }
+    .admin-add-actions { display: flex; gap: 8px; justify-content: flex-end; }
+    .admin-add-actions .btn { min-height: 46px; min-width: 76px; margin: 0; }
+    .admin-screen .admin-user-list { border-top: 0; }
+    .admin-screen .admin-user { align-items: flex-start; padding: 14px 0; border-bottom: 1px solid rgba(212, 179, 125, 0.6); }
+    .admin-screen .admin-user-list > .admin-user:last-child { border-bottom: 0; }
+    .admin-screen .admin-user-name { font-size: 16px; }
+    .admin-screen .admin-user-email { font-size: 14px; font-weight: 600; margin: 2px 0 4px; }
+    .admin-screen .admin-user-meta { font-size: 12px; font-weight: 600; line-height: 1.6; display: flex; flex-wrap: wrap; column-gap: 14px; }
+    .admin-screen .admin-user-meta b { color: var(--ink); font-weight: 900; }
+    .admin-screen .admin-user-meta .ok { color: var(--green); font-weight: 900; }
+    .admin-screen .admin-chip { margin-left: 6px; padding: 2px 8px; background: var(--gold); color: #1a1208; font-size: 10px; text-transform: none; }
+    .admin-screen .admin-chip.off { background: var(--red); color: #fff; }
+    .admin-screen .admin-chip.nv { background: #fff1cc; color: #6b4a12; box-shadow: inset 0 0 0 1px var(--gold); }
+    .admin-screen .admin-user.not-invited-row { background: transparent; box-shadow: inset 3px 0 var(--gold); padding-left: 10px; border-radius: 0; }
+    .admin-screen .admin-user-actions { gap: 8px; }
+    .admin-screen .admin-user-actions .btn.compact { min-height: 44px; padding: 8px 14px; font-size: 13px; }
+    .admin-screen .admin-user-actions .btn.secondary { background: #fffdf7; border: 1px solid rgba(43, 36, 28, 0.25); color: var(--ink); }
+    .admin-screen .admin-drawer { margin-top: 8px; border-top: 1px solid rgba(212, 179, 125, 0.6); }
+    .admin-card .settings-feedback-status:empty { display: none; }
+    .admin-card .settings-feedback-status { margin-top: 8px; }
+    .admin-note { margin: 0; font-size: 13px; color: var(--muted); }
+    .admin-help { margin: 4px 2px 0; font-size: 12px; line-height: 1.55; color: #cdb896; }
+    @media (min-width: 640px) {
+      .admin-wrap { padding-top: 20px; }
+      .admin-card { padding: 18px 20px; }
+      .admin-add-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: end; }
+      .admin-screen .admin-user { flex-wrap: nowrap; }
+    }
+    @media (max-width: 639px) {
+      .admin-screen .admin-user { flex-direction: column; gap: 8px; }
+      .admin-screen .admin-user-actions { justify-content: flex-start; }
+    }
+    .admin-open-app { white-space: nowrap; }
+    .admin-brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    @media (max-width: 380px) {
+      .admin-brand { font-size: 17px; }
+      .admin-brand span { font-size: 13px; }
+    }
+    @media (max-width: 360px) {
+      .header-admin-btn { height: 36px; padding: 0 10px 0 8px; font-size: 13px; }
+    }
   </style>
 </head>
 <body>
@@ -2267,6 +2328,9 @@
           <img class="brand-logo" src="assets/main-emblem-v2.webp" alt="Bandito Taxito dog and outlaw emblem">
         </div>
         <div class="header-shortcuts" aria-label="App shortcuts">
+          <button class="header-admin-btn hidden" id="headerAdminButton" type="button" onclick="openAdminScreen()" aria-label="Open Admin" title="Admin">
+            <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"></path><path d="M9 12l2 2 4-4"></path></svg><span>Admin</span>
+          </button>
           <button class="shortcut-button" type="button" onclick="openSettings()" aria-label="Open Settings" title="Settings">
             <svg class="header-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
           </button>
@@ -2908,7 +2972,7 @@
             <div class="settings-menu-heading settings-admin-heading"><span>Admin <span class="settings-admin-note">only you see this</span></span>
               <button class="view-as-btn" type="button" onclick="setViewAsUser(true)" aria-label="View as a regular user" title="View as a regular user"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg><span>View as user</span></button>
             </div>
-            <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('admin')">
+            <button class="settings-menu-btn" type="button" onclick="openAdminScreen()">
               <span class="settings-menu-icon"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M19 8v6"></path><path d="M16 11h6"></path></svg></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Users</span><span class="settings-menu-meta" id="settingsAdminMeta">Who can sign in to Bandito</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
@@ -3002,37 +3066,6 @@
         <div class="settings-actions"><button class="btn secondary" type="button" onclick="syncQueueFromSettings()">Sync Queue Now</button></div>
       </section>
 
-      <section class="settings-panel hidden" data-settings-panel="admin">
-        <div class="settings-head">
-          <div class="settings-head-main">
-            <button class="settings-back" type="button" onclick="showSettingsPanel('home')" aria-label="Back to settings">&lsaquo;</button>
-            <h2>Users</h2>
-          </div>
-          <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
-        </div>
-        <p class="settings-note">Only people on this list can sign in. Each person sees only their own records.</p>
-        <div class="admin-requests hidden" id="adminRequestsSection">
-          <div class="admin-form-title" id="adminRequestsTitle">Access requests</div>
-          <div class="admin-user-list" id="adminRequestList"></div>
-        </div>
-        <div class="admin-form">
-          <div class="admin-form-title" id="adminFormTitle">Add a user</div>
-          <label for="adminUserEmail">Email</label>
-          <input id="adminUserEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com">
-          <label for="adminUserName">Name <span class="tiny">(optional)</span></label>
-          <input id="adminUserName" autocomplete="off" placeholder="Who is this?">
-          <div class="settings-feedback-status" id="adminStatus"></div>
-          <div class="settings-actions">
-            <button class="btn" id="adminSaveButton" type="button" onclick="saveAdminUser()">Add User</button>
-            <button class="btn secondary hidden" id="adminCancelButton" type="button" onclick="resetAdminForm()">Cancel</button>
-          </div>
-        </div>
-        <div class="admin-sub-heading">Users</div>
-        <div class="admin-user-list" id="adminUserList"><p class="settings-note">Loading users...</p></div>
-        <details class="admin-drawer hidden" id="adminDeniedSection"><summary id="adminDeniedTitle">Denied</summary><div class="admin-user-list" id="adminDeniedList"></div></details>
-        <details class="admin-drawer hidden" id="adminRemovedSection"><summary id="adminRemovedTitle">Removed</summary><div class="admin-user-list" id="adminRemovedList"></div></details>
-        <p class="settings-note">Invite opens a ready-to-send Gmail as will@purosvagos.com. A person counts as signed in after their first sign-in with the email code.</p>
-      </section>
 
       <section class="settings-panel hidden" data-settings-panel="feedback">
         <div class="settings-head">
@@ -3083,6 +3116,40 @@
         <p>You'll get in as soon as he approves it. Just open the app again later.</p>
         <div class="settings-actions"><button class="btn" type="button" onclick="location.reload()">Check again</button><a class="btn secondary" href="/cdn-cgi/access/logout">Sign out</a></div>
       </div>
+    </div>
+  </div>
+
+  <div id="adminScreen" class="admin-screen hidden" role="dialog" aria-modal="true" aria-labelledby="adminScreenTitle">
+    <div class="admin-topbar">
+      <div class="admin-topbar-inner">
+        <h2 class="admin-brand" id="adminScreenTitle">Bandito Taxito <span>&middot; Admin</span></h2>
+        <button class="admin-open-app" type="button" onclick="closeAdminScreen()">Open app</button>
+      </div>
+    </div>
+    <div class="admin-wrap">
+      <section class="admin-card admin-requests-card hidden" id="adminRequestsSection">
+        <h3 id="adminRequestsTitle">Access requests</h3>
+        <div class="admin-user-list" id="adminRequestList"></div>
+      </section>
+      <section class="admin-card">
+        <h3 id="adminFormTitle">Add a user</h3>
+        <div class="admin-add-row">
+          <div class="admin-field"><label for="adminUserName">Name</label><input id="adminUserName" autocomplete="off"></div>
+          <div class="admin-field admin-field-email"><label for="adminUserEmail">Email</label><input id="adminUserEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div class="admin-add-actions">
+            <button class="btn secondary hidden" id="adminCancelButton" type="button" onclick="resetAdminForm()">Cancel</button>
+            <button class="btn" id="adminSaveButton" type="button" onclick="saveAdminUser()">Add</button>
+          </div>
+        </div>
+        <div class="settings-feedback-status" id="adminStatus"></div>
+      </section>
+      <section class="admin-card">
+        <h3>Users</h3>
+        <div class="admin-user-list" id="adminUserList"><p class="admin-note">Loading users...</p></div>
+        <details class="admin-drawer hidden" id="adminDeniedSection"><summary id="adminDeniedTitle">Denied</summary><div class="admin-user-list" id="adminDeniedList"></div></details>
+        <details class="admin-drawer hidden" id="adminRemovedSection"><summary id="adminRemovedTitle">Removed</summary><div class="admin-user-list" id="adminRemovedList"></div></details>
+      </section>
+      <p class="admin-help">Invite opens a ready-to-send email in Gmail as will@purosvagos.com. "Signed in" turns on the first time that person signs in with their email code. Opens = times the app was loaded; days used = days with at least one open. Remove blocks someone right away and moves them to Removed; Restore brings them back with their records. Access requests come from people who sign in but aren't on the list; you also get an email for each new one. Each person sees only their own records.</p>
     </div>
   </div>
 
@@ -3219,7 +3286,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.10.0';
+    const UI_VERSION = 'v1.11.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3642,6 +3709,44 @@
       if (event && event.target && event.target.id === 'appSettings') closeSettings();
     }
 
+    /* ---------- v1.11.0 Admin screen ---------- */
+    function openAdminScreen() {
+      if (!(appState && appState.isAdmin === true)) return;
+      const settings = document.getElementById('appSettings');
+      if (settings && !settings.classList.contains('hidden')) closeSettings();
+      const screen = document.getElementById('adminScreen');
+      if (!screen || !screen.classList.contains('hidden')) return;
+      screen.classList.remove('hidden');
+      screen.scrollTop = 0;
+      document.body.classList.add('modal-open');
+      pushAppLayer('admin');
+      resetAdminForm();
+      loadAdminUsers();
+    }
+    function closeAdminScreen(fromBack) {
+      const screen = document.getElementById('adminScreen');
+      const wasOpen = screen && !screen.classList.contains('hidden');
+      if (screen) screen.classList.add('hidden');
+      document.body.classList.remove('modal-open');
+      if (wasOpen && fromBack !== true) dropAppLayer();
+    }
+    function adminOpen() {
+      const screen = document.getElementById('adminScreen');
+      return !!screen && !screen.classList.contains('hidden');
+    }
+    // "2026-12-18 19:14:05" -> "Dec 18, 7:14 PM"
+    function adminWhen(stamp) {
+      const m = String(stamp || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+      if (!m) return escapeHtml(stamp || '');
+      const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] || m[2];
+      let out = mon + ' ' + Number(m[3]);
+      if (m[4] !== undefined) {
+        const h = Number(m[4]);
+        out += ', ' + ((h % 12) || 12) + ':' + m[5] + ' ' + (h < 12 ? 'AM' : 'PM');
+      }
+      return out;
+    }
+
     /* ---------- Admin: invite list ---------- */
     let adminUsers = [];
     let adminEditingId = null;
@@ -3656,7 +3761,7 @@
       document.getElementById('adminUserEmail').value = '';
       document.getElementById('adminUserName').value = '';
       document.getElementById('adminFormTitle').textContent = 'Add a user';
-      document.getElementById('adminSaveButton').textContent = 'Add User';
+      document.getElementById('adminSaveButton').textContent = 'Add';
       document.getElementById('adminCancelButton').classList.add('hidden');
       setAdminStatus('');
     }
@@ -3673,13 +3778,13 @@
         adminDenied = data.denied || [];
         renderAdminUsers();
       }).catch(function(err) {
-        if (list) list.innerHTML = '<p class="settings-note">Could not load users. ' + escapeHtml(err.message || '') + '</p>';
+        if (list) list.innerHTML = '<p class="admin-note">Could not load users. ' + escapeHtml(err.message || '') + '</p>';
       });
     }
 
     function adminRequestRow(r, denied) {
-      const meta = 'Asked ' + escapeHtml(String(r.createdAt || '').slice(0, 10)) + (denied && r.decidedAt ? ' - Denied ' + escapeHtml(String(r.decidedAt).slice(0, 10)) : '') +
-        (r.sharedBy ? ' - Shared by <b>' + escapeHtml(r.sharedBy) + '</b>' : '');
+      const meta = '<span>Asked: ' + adminWhen(r.createdAt) + '</span>' + (denied && r.decidedAt ? '<span>Denied: ' + adminWhen(r.decidedAt) + '</span>' : '') +
+        (r.sharedBy ? '<span>Shared by <b>' + escapeHtml(r.sharedBy) + '</b></span>' : '');
       const key = escapeHtml(JSON.stringify(r.email));
       const buttons = '<button class="btn' + (denied ? ' secondary' : '') + ' compact" type="button" onclick="decideAccessRequest(' + key + ', \'approve\')">Approve</button>' +
         (denied
@@ -3700,9 +3805,19 @@
         (u.isOwner ? '<span class="admin-chip">Owner</span>' : (u.role === 'admin' ? '<span class="admin-chip">Admin</span>' : '')) +
         (u.active ? '' : '<span class="admin-chip off">Removed</span>') +
         (isMe ? '<span class="admin-chip">You</span>' : '');
-      const seen = signedIn ? 'Last used ' + escapeHtml(u.lastSeenAt.slice(0, 10))
-        : (u.fromRequest ? 'Request approved - has not signed in yet'
-          : (u.invitedAt ? 'Invited ' + escapeHtml(u.invitedAt.slice(0, 10)) + ' - has not signed in yet' : 'Has not signed in yet'));
+      const meta = [];
+      if (u.fromRequest) meta.push('Request approved');
+      else meta.push('Invited: ' + (u.invitedAt ? adminWhen(u.invitedAt) : 'not yet'));
+      meta.push(signedIn ? '<span class="ok">Signed in &#10003;</span>' : 'Not signed in yet');
+      if (signedIn) meta.push('Last used: ' + adminWhen(u.lastSeenAt));
+      if (u.sharedBy) meta.push('Shared by <b>' + escapeHtml(u.sharedBy) + '</b>');
+      let metaHtml = '<div class="admin-user-meta">' + meta.map(function(m) { return '<span>' + m + '</span>'; }).join('') + '</div>';
+      if (u.stats) {
+        const st = u.stats;
+        metaHtml += '<div class="admin-user-meta"><span>Opens (30 days): <b>' + (st.opens30 || 0) + '</b></span>' +
+          '<span>Days used: <b>' + (st.days7 || 0) + '</b> of last 7 &middot; <b>' + (st.days30 || 0) + '</b> of last 30</span>' +
+          '<span>All-time opens: ' + (st.allOpens || 0) + '</span></div>';
+      }
       let buttons = '';
       if (u.active && !signedIn && !u.fromRequest) {
         buttons += '<button class="btn' + (u.invitedAt ? ' secondary' : '') + ' compact" type="button" onclick="inviteAdminUser(' + u.id + ')">' + (u.invitedAt ? 'Resend' : 'Invite') + '</button>';
@@ -3719,7 +3834,7 @@
       return '<div class="admin-user' + (u.active ? '' : ' inactive') + (notInvited ? ' not-invited-row' : '') + '">' +
         '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(u.name || u.email) + chips + '</div>' +
         (u.name ? '<div class="admin-user-email">' + escapeHtml(u.email) + '</div>' : '') +
-        '<div class="admin-user-meta">' + seen + (u.sharedBy ? ' - Shared by ' + escapeHtml(u.sharedBy) : '') + '</div></div>' +
+        metaHtml + '</div>' +
         '<div class="admin-user-actions">' + buttons + '</div></div>';
     }
 
@@ -3727,14 +3842,16 @@
       const list = document.getElementById('adminUserList');
       if (!list) return;
       const myEmail = String(appState.email || '').toLowerCase();
-      const on = adminUsers.filter(function(u) { return u.active; });
+      // Owner first, then admins, then everyone else (same order as PV Dogleg).
+      const rank = function(u) { return u.isOwner ? 0 : (u.role === 'admin' ? 1 : 2); };
+      const on = adminUsers.filter(function(u) { return u.active; }).sort(function(a, b) { return rank(a) - rank(b); });
       const off = adminUsers.filter(function(u) { return !u.active; });
 
       document.getElementById('adminRequestsSection').classList.toggle('hidden', !adminRequests.length);
       document.getElementById('adminRequestsTitle').textContent = 'Access requests (' + adminRequests.length + ')';
       document.getElementById('adminRequestList').innerHTML = adminRequests.map(function(r) { return adminRequestRow(r, false); }).join('');
 
-      list.innerHTML = on.length ? on.map(function(u) { return adminUserRow(u, myEmail); }).join('') : '<p class="settings-note">No users yet.</p>';
+      list.innerHTML = on.length ? on.map(function(u) { return adminUserRow(u, myEmail); }).join('') : '<p class="admin-note">No users yet.</p>';
 
       document.getElementById('adminDeniedSection').classList.toggle('hidden', !adminDenied.length);
       document.getElementById('adminDeniedTitle').textContent = 'Denied (' + adminDenied.length + ')';
@@ -3811,11 +3928,11 @@
       document.getElementById('adminUserEmail').value = u.email;
       document.getElementById('adminUserName').value = u.name || '';
       document.getElementById('adminFormTitle').textContent = 'Edit ' + (u.name || u.email);
-      document.getElementById('adminSaveButton').textContent = 'Save Changes';
+      document.getElementById('adminSaveButton').textContent = 'Save';
       document.getElementById('adminCancelButton').classList.remove('hidden');
       setAdminStatus('');
-      const sheet = document.querySelector('#appSettings .settings-sheet');
-      if (sheet) sheet.scrollTop = 0;
+      const screen = document.getElementById('adminScreen');
+      if (screen) screen.scrollTop = 0;
     }
 
     function saveAdminUser() {
@@ -3862,7 +3979,6 @@
       });
       if (name === 'dashboard') setDashboardPreferenceInputs(getDashboardPreferences());
       if (name === 'logbook') setLogbookPreferenceInputs(getLogbookPreferences());
-      if (name === 'admin') { resetAdminForm(); loadAdminUsers(); }
       updateSettingsSummaries();
       const sheet = document.querySelector('#appSettings .settings-sheet');
       if (sheet) sheet.scrollTop = 0;
@@ -4587,6 +4703,7 @@
       if (logbookControls && !logbookControls.classList.contains('hidden')) { closeLogbookControls(true); return; }
       const calDay = document.getElementById('calendarDay');
       if (calDay && !calDay.classList.contains('hidden')) { closeCalendarDay(true); return; }
+      if (adminOpen()) { closeAdminScreen(true); return; }
       const settings = document.getElementById('appSettings');
       if (settings && !settings.classList.contains('hidden')) { closeSettings(true); return; }
       if (viewStack.length) {
@@ -4789,6 +4906,10 @@
       const preview = isAdmin && isViewingAsUser();
       const adminSection = document.getElementById('settingsAdminSection');
       if (adminSection) adminSection.classList.toggle('hidden', !isAdmin || preview);
+      const adminBtn = document.getElementById('headerAdminButton');
+      if (adminBtn) adminBtn.classList.toggle('hidden', !isAdmin || preview);
+      document.body.classList.toggle('has-admin-btn', isAdmin && !preview);
+      if ((!isAdmin || preview) && adminOpen()) closeAdminScreen();
       const banner = document.getElementById('viewAsUserBanner');
       if (banner) banner.classList.toggle('hidden', !preview);
       document.body.classList.toggle('viewing-as-user', preview);
