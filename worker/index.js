@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.8.1';
+const API_VERSION = 'api-v1.9.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -53,6 +53,11 @@ const TAX_PROFILE_KEYS = {
   filingStatus: 'taxFilingStatus', state: 'taxState', w2Wages: 'taxW2Wages',
   w2Withholding: 'taxW2Withholding', reservePercent: 'taxReservePercent'
 };
+
+// api-v1.9.0: Tax profile fields filled from a form photo remember which form (W-2 / W-4) so the app can show
+// "Filled from W-2". Kept as one JSON settings value; no schema change.
+const TAX_FILLED_FROM_KEY = 'taxFilledFrom';
+const INCOME_DOC_TYPES = ['1099-NEC', '1099-K', '1099-MISC', 'Invoice', 'Pay stub', 'Other'];
 
 // Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
 const LOGBOOK_TYPES = {
@@ -345,6 +350,8 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
   if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
   if (action === 'readTaxForm') return readTaxForm(env, user, payload);
+  if (action === 'readIncomeDoc') return readIncomeDoc(env, user, payload);
+  if (action === 'readOdometer') return readOdometer(env, user, payload);
   if (action === 'saveFeedback') return saveFeedback(env, ctx, user, payload);
 
   if (action === 'syncQueuedItems') {
@@ -950,9 +957,18 @@ async function saveTaxProfile(env, user, payload) {
   }
   const keys = Object.keys(values);
   if (!keys.length) throw new ApiError('Nothing to save.');
-  const stmts = keys.map((k) => env.DB.prepare(
-    'INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value'
-  ).bind(user.id, TAX_PROFILE_KEYS[k], values[k], 'Tax profile (user-entered).'));
+  const upsert = 'INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value';
+  const stmts = keys.map((k) => env.DB.prepare(upsert).bind(user.id, TAX_PROFILE_KEYS[k], values[k], 'Tax profile (user-entered).'));
+  if ('filledFrom' in payload) {
+    // Only known fields and form names are kept. Fields the user edited are simply left out by the app.
+    const src = (payload.filledFrom && typeof payload.filledFrom === 'object') ? payload.filledFrom : {};
+    const kept = {};
+    ['filingStatus', 'state', 'w2Wages', 'w2Withholding'].forEach((k) => {
+      const form = pickChoice(src[k], ['W-2', 'W-4'], '');
+      if (form) kept[k] = form;
+    });
+    stmts.push(env.DB.prepare(upsert).bind(user.id, TAX_FILLED_FROM_KEY, JSON.stringify(kept), 'Tax profile fields filled from a form photo.'));
+  }
   await env.DB.batch(stmts);
   await audit(env, user.id, 'SAVE_TAX_PROFILE', keys.join(','));
   return { ok: true, message: 'Tax profile saved.', settings: await getSettings(env, user) };
@@ -1647,6 +1663,94 @@ async function readTaxForm(env, user, payload) {
     console.log('BT_TAX_FORM_FAILED ' + m.slice(0, 200));
     return { ok: false, message: taxFormErrorText(m) };
   }
+}
+
+function readerModel(env) {
+  const model = clean(env.GEMINI_RECEIPT_MODEL) || RECEIPT_AI.defaultModel;
+  return /^[a-zA-Z0-9._-]+$/.test(model) ? model : RECEIPT_AI.defaultModel;
+}
+
+// api-v1.9.0: read a 1099, invoice or pay stub to fill the Income form. Same rules as readTaxForm:
+// the file goes to Gemini and is dropped, never saved. No SSN/TIN, account numbers or addresses come back.
+async function readIncomeDoc(env, user, payload) {
+  payload = payload || {};
+  try {
+    const prepared = validateReceiptAiFiles(normalizeReceiptAiFiles(payload).slice(0, 2));
+    const prompt = [
+      'The attached image(s) or PDF show a document about money someone was paid: a Form 1099-NEC, 1099-K or 1099-MISC, an invoice they sent, or a pay stub / pay statement.',
+      'Return one JSON object only, no markdown or extra text, with exactly these keys: docType, payer, paidDate, taxYear, amount, method, notes, confidence.',
+      'docType: exactly one of "1099-NEC", "1099-K", "1099-MISC", "Invoice", "Pay stub", "Other".',
+      'payer: the business or person who paid the money (1099: the PAYER name; invoice: the customer billed, "Bill to"; pay stub: the employer or company). Name only, never an address or ID number. Otherwise empty string.',
+      'paidDate: YYYY-MM-DD. Pay stub: the pay date or check date. Invoice: the paid date if shown, otherwise the invoice date. 1099: empty string.',
+      'taxYear: 4-digit year printed on a 1099, otherwise 0.',
+      'amount: as a number. 1099-NEC: box 1. 1099-K: box 1a gross amount. 1099-MISC: add boxes 1, 2, 3 and 7 if filled. Invoice: the invoice total (amount due/paid). Pay stub: gross pay for this pay period, not year-to-date. Otherwise 0.',
+      'method: exactly "Direct deposit", "Check", "Cash", "App (Venmo/Zelle/etc.)", "Other", or empty string when not shown.',
+      'notes: short plain summary, max 120 characters, like "1099-NEC 2026 year total", "Invoice #1042", or "Pay period Dec 1-14, net $1,850.00". No account numbers.',
+      'confidence: integer 0 to 100.',
+      'Never return a Social Security number, TIN, EIN, account or routing number, card number, or street address.'
+    ].join(' ');
+    const raw = await callGeminiJson(env, readerModel(env), prepared, prompt);
+    const docType = pickChoice(raw.docType, INCOME_DOC_TYPES, 'Other');
+    const is1099 = docType.indexOf('1099') === 0;
+    let paidDate = clean(raw.paidDate);
+    if (is1099 || !/^\d{4}-\d{2}-\d{2}$/.test(paidDate)) paidDate = '';
+    const amount = roundMoney(raw.amount);
+    const result = {
+      docType: docType,
+      payer: stripIds(cleanAiText(raw.payer, 120)),
+      paidDate: paidDate,
+      taxYear: is1099 ? (cleanTaxYear(raw.taxYear) || '') : '',
+      amount: amount === '' || !(amount > 0) ? '' : amount,
+      method: pickChoice(raw.method, INCOME_METHODS, ''),
+      form1099: is1099 ? 'Yes' : '',
+      notes: stripIds(cleanAiText(raw.notes, 120)),
+      confidence: Math.max(0, Math.min(100, Math.round(Number(raw.confidence) || 0)))
+    };
+    await audit(env, user.id, 'READ_INCOME_DOC', docType);
+    return { ok: true, doc: result };
+  } catch (err) {
+    const m = String((err && err.message) || err);
+    console.log('BT_INCOME_DOC_FAILED ' + m.slice(0, 200));
+    return { ok: false, message: readerErrorText(m, 'document') };
+  }
+}
+
+// api-v1.9.0: read the odometer number from one dashboard photo. Photo is never saved.
+async function readOdometer(env, user, payload) {
+  payload = payload || {};
+  try {
+    const prepared = validateReceiptAiFiles(normalizeReceiptAiFiles(payload).slice(0, 1));
+    const prompt = [
+      'The attached photo shows a vehicle dashboard or instrument cluster.',
+      'Return one JSON object only, no markdown or extra text, with exactly these keys: reading, confidence.',
+      'reading: the main odometer total distance as a whole number (drop any tenths digit). Do not use a trip meter (Trip A/B), range, speed, or RPM. If no odometer is readable, 0.',
+      'confidence: integer 0 to 100.'
+    ].join(' ');
+    const raw = await callGeminiJson(env, readerModel(env), prepared, prompt);
+    const n = Math.floor(Number(String(raw.reading == null ? '' : raw.reading).replace(/[^0-9.]/g, '')));
+    const reading = n > 0 && n < 10000000 ? n : '';
+    await audit(env, user.id, 'READ_ODOMETER', reading === '' ? 'none' : 'ok');
+    return { ok: true, reading: reading, confidence: Math.max(0, Math.min(100, Math.round(Number(raw.confidence) || 0))) };
+  } catch (err) {
+    const m = String((err && err.message) || err);
+    console.log('BT_ODOMETER_FAILED ' + m.slice(0, 200));
+    return { ok: false, message: readerErrorText(m, 'photo') };
+  }
+}
+
+// Belt and braces: drop anything shaped like an SSN/EIN or a long account number from AI text.
+function stripIds(text) {
+  return String(text || '').replace(/\b\d{3}-?\d{2}-?\d{4}\b/g, '').replace(/\b\d{2}-\d{7}\b/g, '').replace(/\b\d{8,}\b/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function readerErrorText(m, noun) {
+  if (m.indexOf('CONFIG_MISSING') !== -1) return 'AI reading is not set up (Gemini key missing). Type it in instead.';
+  if (m.indexOf('GEMINI_TIMEOUT') !== -1 || m.indexOf('GEMINI_HTTP_5') !== -1) return 'Gemini is busy or slow right now. Try again in a minute, or type it in.';
+  if (m.indexOf('GEMINI_HTTP_429') !== -1) return 'Gemini free-tier limit reached. Try again later, or type it in.';
+  if (m.indexOf('UNSUPPORTED_IMAGE') !== -1) return 'Use a JPG, PNG or WebP photo, or a PDF.';
+  if (m.indexOf('IMAGE_TOO_LARGE') !== -1) return 'That file is too large (6 MB max). Try a photo instead.';
+  if (m.indexOf('IMAGE_MISSING') !== -1) return 'Pick a photo first.';
+  return 'AI could not read this ' + noun + '. Try a clearer photo, or type it in.';
 }
 
 function extractJsonText(text) {

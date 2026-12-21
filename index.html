@@ -2377,6 +2377,18 @@
       body.report-open > *:not(#reportScreen) { display: none !important; }
       body.report-open #reportScreen, body.report-open #reportPreview { display: block !important; }
     }
+
+    /* v1.14.0: photo fill. Fields filled from a form are greyed with a "Filled from" note; Edit unlocks them. */
+    input.ai-filled, select.ai-filled, select.ai-filled:disabled { background: #eeebe5; color: #6b6259; border-style: dashed; opacity: 1; }
+    .filled-note { margin: 4px 2px 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+    .filled-note button { margin-left: 6px; padding: 6px 8px; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 900; text-decoration: underline; cursor: pointer; }
+    .odo-wrap { display: flex; gap: 6px; align-items: stretch; }
+    .odo-wrap input { flex: 1 1 auto; min-width: 0; }
+    .odo-cam { flex: 0 0 46px; width: 46px; min-height: 46px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: #fff; color: var(--primary); cursor: pointer; }
+    .odo-cam svg { width: 22px; height: 22px; }
+    .odo-cam.busy { opacity: 0.55; pointer-events: none; }
+    .odo-cam.busy svg { animation: odoPulse 1s ease-in-out infinite; }
+    @keyframes odoPulse { 50% { transform: scale(0.8); } }
   </style>
 </head>
 <body>
@@ -2827,11 +2839,11 @@
       <div class="row">
         <div>
           <label>Start Odometer</label>
-          <input id="mileageStart" inputmode="decimal">
+          <span class="odo-wrap"><input id="mileageStart" inputmode="decimal"><button type="button" class="odo-cam" id="mileageStartCam" onclick="pickOdometerPhoto('mileageStart')" aria-label="Read odometer from a photo"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></button></span>
         </div>
         <div>
           <label>End Odometer</label>
-          <input id="mileageEnd" inputmode="decimal">
+          <span class="odo-wrap"><input id="mileageEnd" inputmode="decimal"><button type="button" class="odo-cam" id="mileageEndCam" onclick="pickOdometerPhoto('mileageEnd')" aria-label="Read odometer from a photo"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></button></span>
           <p class="tiny field-hint" id="mileageHelperText">Leave blank to start the trip now and finish it later.</p>
         </div>
       </div>
@@ -2928,6 +2940,9 @@
         <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
       </div>
       <p class="tiny">Money you were paid. Never enter bank or account numbers.</p>
+      <label class="file-drop" for="incomeDocFile"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Fill from a photo</span><span class="file-drop-name">1099, invoice or pay stub. Never saved.</span></span></label>
+      <input id="incomeDocFile" class="file-input-hidden" type="file" accept="image/*,application/pdf" onchange="readIncomeDocFile()">
+      <p class="tiny" id="incomeDocStatus">Optional. Or just type it in.</p>
       <label for="incomeDate">Date Paid</label>
       <input id="incomeDate" type="date">
       <label for="incomePayer">Paid By</label>
@@ -3464,8 +3479,8 @@
               <label for="logbookEditCardLast4">Last 4 of Card <span class="tiny">(if shown)</span></label>
               <input id="logbookEditCardLast4" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Optional">
             </details>
-            <div class="logbook-edit-field" data-logbook-edit-field="startOdometer"><label for="logbookEditStartOdometer">Start Odometer</label><input id="logbookEditStartOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
-            <div class="logbook-edit-field" data-logbook-edit-field="endOdometer"><label for="logbookEditEndOdometer">End Odometer</label><input id="logbookEditEndOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="startOdometer"><label for="logbookEditStartOdometer">Start Odometer</label><span class="odo-wrap"><input id="logbookEditStartOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"><button type="button" class="odo-cam" id="logbookEditStartOdometerCam" onclick="pickOdometerPhoto('logbookEditStartOdometer')" aria-label="Read odometer from a photo"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></button></span></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="endOdometer"><label for="logbookEditEndOdometer">End Odometer</label><span class="odo-wrap"><input id="logbookEditEndOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"><button type="button" class="odo-cam" id="logbookEditEndOdometerCam" onclick="pickOdometerPhoto('logbookEditEndOdometer')" aria-label="Read odometer from a photo"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg></button></span></div>
             <div class="logbook-edit-field" data-logbook-edit-field="miles"><label for="logbookEditMiles">Miles <span class="tiny">(auto from odometer)</span></label><input id="logbookEditMiles" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="from"><label for="logbookEditFrom">From</label><input id="logbookEditFrom"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="to"><label for="logbookEditTo">To</label><input id="logbookEditTo"></div>
@@ -3514,7 +3529,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.13.0';
+    const UI_VERSION = 'v1.14.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -5557,6 +5572,8 @@
     }
 
     function clearIncomeForm() {
+      clearFilledFrom(INCOME_FILL_IDS);
+      setText('incomeDocStatus', 'Optional. Or just type it in.');
       ['incomePayer', 'incomeAmount', 'incomeNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
       document.getElementById('incomeMethod').value = 'Direct deposit';
       document.getElementById('income1099').value = 'Not sure';
@@ -5577,6 +5594,13 @@
       setInputValue('taxProfileW2Wages', st.taxW2Wages || '');
       setInputValue('taxProfileW2Withholding', st.taxW2Withholding || '');
       setInputValue('taxProfileReserve', st.taxReservePercent === undefined || st.taxReservePercent === '' ? '25' : st.taxReservePercent);
+      // v1.14.0: fields saved from a W-2/W-4 read stay greyed with their "Filled from" note.
+      clearFilledFrom(Object.keys(TAX_FILL_IDS).map(function(k) { return TAX_FILL_IDS[k]; }));
+      let src = {};
+      try { src = JSON.parse(st.taxFilledFrom || '{}') || {}; } catch (e) { src = {}; }
+      Object.keys(TAX_FILL_IDS).forEach(function(k) {
+        if (src[k] && val(TAX_FILL_IDS[k]) !== '') markFilledFrom(TAX_FILL_IDS[k], src[k]);
+      });
     }
 
     function saveTaxProfileForm() {
@@ -5589,7 +5613,8 @@
         state: state,
         w2Wages: numberVal('taxProfileW2Wages'),
         w2Withholding: numberVal('taxProfileW2Withholding'),
-        reservePercent: reserve
+        reservePercent: reserve,
+        filledFrom: filledFromMap(TAX_FILL_IDS)
       };
       const button = document.getElementById('taxProfileSaveButton');
       if (button) button.disabled = true;
@@ -5624,18 +5649,151 @@
             return;
           }
           const filled = [];
-          if (f.wages !== '' && f.wages !== undefined) { setInputValue('taxProfileW2Wages', f.wages); filled.push('wages'); }
-          if (f.federalWithheld !== '' && f.federalWithheld !== undefined) { setInputValue('taxProfileW2Withholding', f.federalWithheld); filled.push('withholding'); }
-          if (f.stateCode) { setInputValue('taxProfileState', f.stateCode); filled.push('state'); }
-          if (f.filingStatus) { setSelectValueWithFallback('taxProfileFiling', f.filingStatus); filled.push('filing status'); }
+          if (f.wages !== '' && f.wages !== undefined) { setInputValue('taxProfileW2Wages', f.wages); markFilledFrom('taxProfileW2Wages', f.formType); filled.push('wages'); }
+          if (f.federalWithheld !== '' && f.federalWithheld !== undefined) { setInputValue('taxProfileW2Withholding', f.federalWithheld); markFilledFrom('taxProfileW2Withholding', f.formType); filled.push('withholding'); }
+          if (f.stateCode) { setInputValue('taxProfileState', f.stateCode); markFilledFrom('taxProfileState', f.formType); filled.push('state'); }
+          if (f.filingStatus) { setSelectValueWithFallback('taxProfileFiling', f.filingStatus); markFilledFrom('taxProfileFiling', f.formType); filled.push('filing status'); }
           const label = (f.taxYear ? f.taxYear + ' ' : '') + f.formType;
           setStatus(filled.length
-            ? 'Filled ' + filled.join(', ') + ' from your ' + label + '. Check them, then tap Save.' + (f.confidence && f.confidence < 70 ? ' (Low confidence, double-check.)' : '')
+            ? 'Filled ' + filled.join(', ') + ' from your ' + label + '. Check them (tap Edit to change one), then tap Save.' + (f.confidence && f.confidence < 70 ? ' (Low confidence, double-check.)' : '')
             : 'Read your ' + label + ' but found nothing to fill. Type the numbers in.');
         }).catch(function(err) {
           if (err && (err.needsSignIn || err.notInvited)) return;
           setStatus('Tip: cover your SSN before taking the photo.');
           appConfirm({ title: 'Could not read the form', text: (err && err.message) || 'Try again, or type the numbers in.', ok: 'OK', single: true });
+        });
+      });
+    }
+
+    // ---- v1.14.0: photo fill helpers ----
+    var TAX_FILL_IDS = { filingStatus: 'taxProfileFiling', state: 'taxProfileState', w2Wages: 'taxProfileW2Wages', w2Withholding: 'taxProfileW2Withholding' };
+    var INCOME_FILL_IDS = ['incomeDate', 'incomePayer', 'incomeAmount', 'incomeMethod', 'income1099'];
+
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+
+    // Grey a field filled from a form and say where it came from. Greyed is not locked: Edit makes it normal again.
+    function markFilledFrom(id, source) {
+      const field = document.getElementById(id);
+      if (!field || !source) return;
+      field.classList.add('ai-filled');
+      field.dataset.filledFrom = source;
+      if (field.tagName === 'SELECT') field.disabled = true; else field.readOnly = true;
+      let note = document.querySelector('.filled-note[data-for="' + id + '"]');
+      if (!note) {
+        note = document.createElement('p');
+        note.className = 'filled-note';
+        note.dataset.for = id;
+        field.insertAdjacentElement('afterend', note);
+      }
+      note.textContent = 'Filled from ' + source;
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = 'Edit';
+      edit.onclick = function() { unlockFilledField(id, true); };
+      note.appendChild(edit);
+    }
+
+    function unlockFilledField(id, showEdited) {
+      const field = document.getElementById(id);
+      if (!field) return;
+      field.classList.remove('ai-filled');
+      delete field.dataset.filledFrom;
+      field.disabled = false;
+      field.readOnly = false;
+      const note = document.querySelector('.filled-note[data-for="' + id + '"]');
+      if (note && showEdited) { note.textContent = 'Edited'; field.focus(); }
+      else if (note) note.remove();
+    }
+
+    function clearFilledFrom(ids) {
+      (ids || []).forEach(function(id) { unlockFilledField(id, false); });
+    }
+
+    // { fieldKey: 'W-2' } for fields still greyed. Edited fields are left out.
+    function filledFromMap(map) {
+      const out = {};
+      Object.keys(map).forEach(function(k) {
+        const field = document.getElementById(map[k]);
+        if (field && field.dataset.filledFrom) out[k] = field.dataset.filledFrom;
+      });
+      return out;
+    }
+
+    function aiErrorPopup(title, err, fallback) {
+      if (err && (err.needsSignIn || err.notInvited)) return;
+      const msg = (err && err.message) === 'Backend timed out' ? 'That took too long. Try again, or type it in.' : ((err && err.message) || fallback);
+      appConfirm({ title: title, text: msg, ok: 'OK', single: true });
+    }
+
+    // Income: one photo (or PDF) of a 1099, invoice or pay stub fills the form. Nothing is saved until Save Income.
+    function readIncomeDocFile() {
+      const input = document.getElementById('incomeDocFile');
+      const files = getInputFiles(input).slice(0, 2);
+      if (!files.length) return;
+      setText('incomeDocStatus', 'Reading... this can take up to a minute.');
+      prepareReceiptAiFiles(files, function(payloads) {
+        if (input) input.value = '';
+        if (!payloads.length) { setText('incomeDocStatus', 'Could not open that file. Try another photo.'); return; }
+        apiFetch('POST', 'readIncomeDoc', { files: payloads }, 90000).then(function(res) {
+          const d = (res && res.doc) || {};
+          const src = d.docType === 'Other' || !d.docType ? 'photo' : d.docType;
+          clearFilledFrom(INCOME_FILL_IDS);
+          const filled = [];
+          if (d.paidDate) { setInputValue('incomeDate', d.paidDate); markFilledFrom('incomeDate', src); filled.push('date'); }
+          if (d.payer) { setInputValue('incomePayer', d.payer); markFilledFrom('incomePayer', src); filled.push('payer'); }
+          if (d.amount !== '' && d.amount !== undefined) { setInputValue('incomeAmount', d.amount); markFilledFrom('incomeAmount', src); filled.push('amount'); }
+          if (d.method) { setSelectValueWithFallback('incomeMethod', d.method); markFilledFrom('incomeMethod', src); filled.push('how paid'); }
+          if (d.form1099) { setSelectValueWithFallback('income1099', d.form1099); markFilledFrom('income1099', src); }
+          if (d.notes && !val('incomeNotes')) setInputValue('incomeNotes', d.notes);
+          if (!filled.length) {
+            setText('incomeDocStatus', 'Optional. Or just type it in.');
+            appConfirm({ title: 'Nothing to fill', text: 'Bandito could not find a payer or amount in that file. Try a clearer photo, or type it in.', ok: 'OK', single: true });
+            return;
+          }
+          let msg = 'Filled ' + filled.join(', ') + ' from your ' + src + '. Check them (tap Edit to change one), then Save.';
+          if (d.docType && d.docType.indexOf('1099') === 0) msg += ' A 1099 is a year total: if you already logged each payment, don\'t save it again.';
+          if (d.confidence && d.confidence < 70) msg += ' (Low confidence, double-check.)';
+          setText('incomeDocStatus', msg);
+        }).catch(function(err) {
+          setText('incomeDocStatus', 'Optional. Or just type it in.');
+          aiErrorPopup('Could not read that', err, 'Try again, or type it in.');
+        });
+      });
+    }
+
+    // Odometer: tap the camera next to Start/End Odometer, take one dashboard photo, the number is filled in.
+    let odometerTargetId = '';
+    function pickOdometerPhoto(id) {
+      odometerTargetId = id;
+      const input = document.getElementById('odometerFile');
+      if (input) { input.value = ''; input.click(); }
+    }
+
+    function readOdometerFile() {
+      const input = document.getElementById('odometerFile');
+      const files = getInputFiles(input).slice(0, 1);
+      const id = odometerTargetId;
+      if (!files.length || !id) return;
+      const btn = document.getElementById(id + 'Cam');
+      if (btn) btn.classList.add('busy');
+      prepareReceiptAiFiles(files, function(payloads) {
+        if (input) input.value = '';
+        if (!payloads.length) { if (btn) btn.classList.remove('busy'); toast('Could not open that photo.'); return; }
+        apiFetch('POST', 'readOdometer', { files: payloads }, 90000).then(function(res) {
+          if (!res || res.reading === '' || res.reading === undefined) {
+            appConfirm({ title: 'No odometer found', text: 'Bandito could not read an odometer in that photo. Try again closer up, or type it in.', ok: 'OK', single: true });
+            return;
+          }
+          setInputValue(id, res.reading);
+          if (id.indexOf('logbookEdit') === 0) updateLogbookEditMiles();
+          toast('Odometer ' + res.reading + ' filled in. Check it.' + (res.confidence && res.confidence < 70 ? ' Low confidence.' : ''));
+        }).catch(function(err) {
+          aiErrorPopup('Could not read the odometer', err, 'Try again, or type it in.');
+        }).then(function() {
+          if (btn) btn.classList.remove('busy');
         });
       });
     }
@@ -8048,5 +8206,6 @@
       });
     }
   </script>
+  <input id="odometerFile" class="file-input-hidden" type="file" accept="image/*" capture="environment" onchange="readOdometerFile()" aria-hidden="true" tabindex="-1">
 </body>
 </html>
