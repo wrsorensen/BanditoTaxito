@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.7.1';
+const API_VERSION = 'api-v1.7.2';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -55,8 +55,8 @@ const LOGBOOK_TYPES = {
   },
   receipt: {
     table: 'receipts', idCol: 'receipt_id',
-    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable' },
-    numberFields: ['amount']
+    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable', invoiceNumber: 'invoice_number', paymentMethod: 'payment_method', subtotal: 'subtotal', salesTax: 'sales_tax', cardLast4: 'card_last4' },
+    numberFields: ['amount', 'subtotal', 'salesTax']
   },
   note: {
     table: 'notes', idCol: 'note_id',

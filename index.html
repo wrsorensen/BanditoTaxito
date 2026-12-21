@@ -3276,7 +3276,7 @@
             <div class="logbook-edit-field" data-logbook-edit-field="client"><label for="logbookEditClient">Client</label><input id="logbookEditClient" list="clientList"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="site"><label for="logbookEditSite">Site / Project</label><input id="logbookEditSite"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="date"><label for="logbookEditDate">Date</label><input id="logbookEditDate" type="date"></div>
-            <div class="logbook-edit-field" data-logbook-edit-field="status"><label for="logbookEditStatus">Status</label><input id="logbookEditStatus"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="status"><label for="logbookEditStatus">Status</label><select id="logbookEditStatus"></select></div>
             <div class="logbook-edit-field" data-logbook-edit-field="startTime"><label for="logbookEditStartTime">Start</label><input id="logbookEditStartTime" type="datetime-local"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="endTime"><label for="logbookEditEndTime">End</label><input id="logbookEditEndTime" type="datetime-local"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="billableDays"><label for="logbookEditBillableDays">Billable Days</label><input id="logbookEditBillableDays" inputmode="decimal"></div>
@@ -3287,6 +3287,19 @@
             <div class="logbook-edit-field" data-logbook-edit-field="amount"><label for="logbookEditAmount">Amount</label><input id="logbookEditAmount" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="category"><label for="logbookEditCategory">Category</label><select id="logbookEditCategory"><option>Materials</option><option>Fuel</option><option>Tools</option><option>Meals</option><option>Parking/Tolls</option><option>Supplies</option><option>Other</option></select></div>
             <div class="logbook-edit-field" data-logbook-edit-field="reimbursable"><label for="logbookEditReimbursable">Reimbursable?</label><select id="logbookEditReimbursable"><option>Unknown</option><option>Yes</option><option>No</option></select></div>
+            <details class="receipt-extra logbook-edit-field full" data-logbook-edit-field="receiptMore" id="logbookEditReceiptMore">
+              <summary>More receipt details</summary>
+              <div class="row">
+                <div><label for="logbookEditInvoiceNumber">Receipt / Invoice #</label><input id="logbookEditInvoiceNumber" placeholder="If shown"></div>
+                <div><label for="logbookEditPaymentMethod">Payment Method</label><select id="logbookEditPaymentMethod"><option>Unknown</option><option>Card</option><option>Cash</option><option>Check</option><option>Bank / ACH</option><option>Other</option></select></div>
+              </div>
+              <div class="row">
+                <div><label for="logbookEditSubtotal">Subtotal</label><input id="logbookEditSubtotal" inputmode="decimal" placeholder="0.00"></div>
+                <div><label for="logbookEditSalesTax">Sales Tax</label><input id="logbookEditSalesTax" inputmode="decimal" placeholder="0.00"></div>
+              </div>
+              <label for="logbookEditCardLast4">Last 4 of Card <span class="tiny">(if shown)</span></label>
+              <input id="logbookEditCardLast4" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Optional">
+            </details>
             <div class="logbook-edit-field" data-logbook-edit-field="startOdometer"><label for="logbookEditStartOdometer">Start Odometer</label><input id="logbookEditStartOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="endOdometer"><label for="logbookEditEndOdometer">End Odometer</label><input id="logbookEditEndOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="miles"><label for="logbookEditMiles">Miles <span class="tiny">(auto from odometer)</span></label><input id="logbookEditMiles" inputmode="decimal"></div>
@@ -3330,7 +3343,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.11.4';
+    const UI_VERSION = 'v1.11.5';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -6308,7 +6321,7 @@
       const fieldsByType = {
         work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'startOdometer', 'endOdometer', 'miles', 'from', 'to', 'purpose', 'reimbursed', 'notes'],
-        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'notes'],
+        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'receiptMore', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status']
       };
       const visibleFields = fieldsByType[item.type] || [];
@@ -6319,7 +6332,7 @@
       setInputValue('logbookEditClient', item.client);
       setInputValue('logbookEditSite', item.site);
       setInputValue('logbookEditDate', shortDate(item.date));
-      setInputValue('logbookEditStatus', item.status);
+      setLogbookEditStatusOptions(item.type, item.status);
       setInputValue('logbookEditWorkPerformed', item.workPerformed);
       setInputValue('logbookEditStartTime', String(item.startTime || '').slice(0, 16));
       setInputValue('logbookEditEndTime', String(item.endTime || '').slice(0, 16));
@@ -6333,6 +6346,13 @@
       setInputValue('logbookEditAmount', item.amount);
       setSelectValueWithFallback('logbookEditCategory', item.category);
       setSelectValueWithFallback('logbookEditReimbursable', item.reimbursable || 'Unknown');
+      setInputValue('logbookEditInvoiceNumber', item.invoiceNumber);
+      setSelectValueWithFallback('logbookEditPaymentMethod', item.paymentMethod || 'Unknown');
+      setInputValue('logbookEditSubtotal', item.subtotal);
+      setInputValue('logbookEditSalesTax', item.salesTax);
+      setInputValue('logbookEditCardLast4', item.cardLast4);
+      const receiptMore = document.getElementById('logbookEditReceiptMore');
+      if (receiptMore) receiptMore.open = !!(item.invoiceNumber || item.subtotal || item.salesTax || item.cardLast4 || (item.paymentMethod && item.paymentMethod !== 'Unknown'));
       setInputValue('logbookEditFrom', item.from);
       setInputValue('logbookEditTo', item.to);
       setInputValue('logbookEditStartOdometer', item.startOdometer);
@@ -6346,6 +6366,19 @@
       setInputValue('logbookEditNote', item.note);
       setInputValue('logbookEditNotes', item.notes);
       showLogbookControlPanel('edit');
+    }
+
+    // Status choices are the values the app itself writes: work logs are Started (clock running) or Complete;
+    // notes are saved Open. Closed is added so a note can be marked done. Any other saved value still shows.
+    const LOGBOOK_STATUS_OPTIONS = { work: ['Complete', 'Started'], note: ['Open', 'Closed'] };
+    function setLogbookEditStatusOptions(type, value) {
+      const select = document.getElementById('logbookEditStatus');
+      if (!select) return;
+      const options = LOGBOOK_STATUS_OPTIONS[type] || [];
+      select.innerHTML = '';
+      options.forEach(function(o) { select.add(new Option(o, o)); });
+      if (!select.options.length) select.add(new Option('', ''));
+      setSelectValueWithFallback('logbookEditStatus', value);
     }
 
     // Mileage edit: same Purpose choices as the Mileage form; anything else shows under Other.
@@ -6417,7 +6450,9 @@
         },
         receipt: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
-          vendor: val('logbookEditVendor'), amount: val('logbookEditAmount'), category: val('logbookEditCategory'), reimbursable: val('logbookEditReimbursable'), notes: val('logbookEditNotes')
+          vendor: val('logbookEditVendor'), amount: val('logbookEditAmount'), category: val('logbookEditCategory'), reimbursable: val('logbookEditReimbursable'), notes: val('logbookEditNotes'),
+          invoiceNumber: val('logbookEditInvoiceNumber'), paymentMethod: val('logbookEditPaymentMethod'), subtotal: val('logbookEditSubtotal'),
+          salesTax: val('logbookEditSalesTax'), cardLast4: val('logbookEditCardLast4').replace(/\D/g, '').slice(-4)
         },
         note: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
