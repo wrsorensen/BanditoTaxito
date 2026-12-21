@@ -2359,6 +2359,24 @@
         background-size: 20px 20px;
       }
     }
+      /* v1.12.1: Logbook tabs scroll sideways instead of squeezing; report opens on its own screen */
+    .logbook-toolbar { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 4px; }
+    .logbook-toolbar::-webkit-scrollbar { display: none; }
+    .logbook-filter-btn { flex: 0 0 auto; padding: 8px 10px; font-size: 13px; }
+    .logbook-refresh-icon { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--primary); cursor: pointer; }
+    .logbook-refresh-icon .inline-svg { width: 22px; height: 22px; }
+    .report-screen { position: fixed; inset: 0; z-index: 45; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #efe3cc; padding: 0 12px calc(24px + env(safe-area-inset-bottom)); }
+    .report-screen-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -12px 4px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: var(--primary); border-bottom: 2px solid var(--gold); }
+    .report-screen-back { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: #fff4e0; font: inherit; font-size: 16px; font-weight: 900; cursor: pointer; }
+    .report-screen-print { min-height: 44px; margin: 0; background: #fff4e0; color: var(--primary); }
+    .report-screen .report-preview { max-width: 900px; margin: 12px auto 0; background: #fffdf8; }
+    body.report-open { overflow: hidden; }
+    @media print {
+      .report-screen { position: static; overflow: visible; padding: 0; background: white; }
+      .report-screen-bar { display: none !important; }
+      body.report-open > *:not(#reportScreen) { display: none !important; }
+      body.report-open #reportScreen, body.report-open #reportPreview { display: block !important; }
+    }
   </style>
 </head>
 <body>
@@ -2485,14 +2503,11 @@
     <section id="logbookView" class="card hidden">
       <div class="section-head">
         <h2 class="section-title">Logbook</h2>
-      </div>
-      <p class="logbook-note">Tap an entry to view details. Use the row button for Edit or Delete.</p>
-      <div class="actions compact-actions">
-        <button class="module-action-btn" type="button" onclick="refreshLogbook()">
+        <button class="logbook-refresh-icon" type="button" onclick="refreshLogbook()" aria-label="Refresh Logbook" title="Refresh">
           <svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg>
-          <span>Refresh Logbook</span>
         </button>
       </div>
+      <p class="logbook-note">Tap an entry to view details. Use the row button for Edit or Delete.</p>
       <div class="logbook-toolbar" role="tablist" aria-label="Logbook filters">
         <button class="logbook-filter-btn active" type="button" data-logbook-filter="all" onclick="setLogbookTypeFilter('all')">All</button>
         <button class="logbook-filter-btn" type="button" data-logbook-filter="work" onclick="setLogbookTypeFilter('work')">Work</button>
@@ -3077,7 +3092,6 @@
           <a class="btn secondary" href="/api/export?table=tax_payments">Tax Payments</a>
         </div>
       </details>
-      <div class="report-preview hidden" id="reportPreview"></div>
     </section>
 
     <datalist id="clientList"></datalist>
@@ -3296,6 +3310,14 @@
     </div>
   </div>
 
+  <div class="report-screen hidden" id="reportScreen" role="dialog" aria-modal="true" aria-label="Report">
+    <div class="report-screen-bar">
+      <button type="button" class="report-screen-back" onclick="closeReportScreen()">&larr; Back</button>
+      <button type="button" class="btn report-screen-print" onclick="window.print()">Print / Save PDF</button>
+    </div>
+    <div class="report-preview hidden" id="reportPreview"></div>
+  </div>
+
   <div id="adminScreen" class="admin-screen hidden" role="dialog" aria-modal="true" aria-labelledby="adminScreenTitle">
     <div class="admin-topbar">
       <div class="admin-topbar-inner">
@@ -3489,7 +3511,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.12.0';
+    const UI_VERSION = 'v1.12.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4557,6 +4579,7 @@
       options = options || {};
       const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView'];
       if (!options.keepCalendarDay) closeCalendarDay(options.fromBack === true);
+      if (id !== 'reportView') closeReportScreen(options.fromBack === true);
       views.forEach(function(viewId) {
         document.getElementById(viewId).classList.toggle('hidden', viewId !== id);
       });
@@ -4918,6 +4941,7 @@
       const calDay = document.getElementById('calendarDay');
       if (calDay && !calDay.classList.contains('hidden')) { closeCalendarDay(true); return; }
       if (adminOpen()) { closeAdminScreen(true); return; }
+      if (reportScreenOpen()) { closeReportScreen(true); return; }
       const settings = document.getElementById('appSettings');
       if (settings && !settings.classList.contains('hidden')) { closeSettings(true); return; }
       if (viewStack.length) {
@@ -6012,6 +6036,7 @@
         preview.classList.remove('hidden');
         preview.innerHTML = '<div class="report-empty">' + escapeHtml(randomLoadingLine()) + '</div>';
       }
+      openReportScreen();
       return apiGet('reportData', {
         startDate: val('reportStartDate'),
         endDate: val('reportEndDate')
@@ -6021,13 +6046,31 @@
           appState.report = report;
           if (expense) renderExpenseReport(report);
           else renderReport(report, buckets);
-          toast('Report preview ready.');
         })
         .catch(function(err) {
           if (preview) preview.innerHTML = '<div class="report-empty">Could not load report data.</div>';
           toast('Could not load report.');
           console.error(err);
         });
+    }
+
+    function reportScreenOpen() {
+      const el = document.getElementById('reportScreen');
+      return !!el && !el.classList.contains('hidden');
+    }
+    function openReportScreen() {
+      const el = document.getElementById('reportScreen');
+      if (!el || reportScreenOpen()) return;
+      el.classList.remove('hidden');
+      el.scrollTop = 0;
+      document.body.classList.add('report-open');
+      pushAppLayer('report');
+    }
+    function closeReportScreen(fromBack) {
+      if (!reportScreenOpen()) return;
+      document.getElementById('reportScreen').classList.add('hidden');
+      document.body.classList.remove('report-open');
+      if (fromBack !== true) dropAppLayer();
     }
 
     function printReport() {
@@ -6321,6 +6364,9 @@
         const active = button.getAttribute('data-logbook-filter') === activeLogbookType;
         button.classList.toggle('active', active);
         button.setAttribute('aria-selected', String(active));
+        if (active && button.scrollIntoView && !document.getElementById('logbookView').classList.contains('hidden')) {
+          try { button.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+        }
       });
     }
 
