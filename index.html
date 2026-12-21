@@ -650,6 +650,16 @@
     .admin-user-actions .btn.compact { min-height: 40px; }
     .admin-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #efe2ca; color: var(--ink); font-size: 10px; font-weight: 900; text-transform: uppercase; vertical-align: middle; }
     .admin-chip.off { background: var(--red); color: #fff; }
+    /* v1.9.0: request access + invite rows */
+    .admin-user { flex-wrap: wrap; }
+    .admin-user-actions { flex-wrap: wrap; justify-content: flex-end; }
+    .admin-user.not-invited-row { background: #fff1cc; box-shadow: inset 4px 0 #c59a45; padding-left: 10px; border-radius: 8px; }
+    .admin-chip.nv { background: #c59a45; color: #1a1208; }
+    .admin-sub-heading { margin: 16px 0 6px; font-size: 14px; font-weight: 900; color: var(--ink); }
+    .admin-requests { margin: 4px 0 14px; padding: 10px 12px; border: 2px solid #c59a45; border-radius: 10px; }
+    .admin-drawer { margin-top: 12px; border-top: 1px solid rgba(212, 179, 125, 0.65); }
+    .admin-drawer summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 900; color: var(--ink); }
+    .request-access-form label { margin-top: 8px; }
     .not-invited { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 14, 8, 0.82); }
     .not-invited.hidden { display: none; }
     .not-invited-card { max-width: 420px; width: 100%; padding: 20px; border-radius: 14px; background: #f7ecd8; color: var(--ink); }
@@ -2972,6 +2982,10 @@
           <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
         </div>
         <p class="settings-note">Only people on this list can sign in. Each person sees only their own records.</p>
+        <div class="admin-requests hidden" id="adminRequestsSection">
+          <div class="admin-form-title" id="adminRequestsTitle">Access requests</div>
+          <div class="admin-user-list" id="adminRequestList"></div>
+        </div>
         <div class="admin-form">
           <div class="admin-form-title" id="adminFormTitle">Add a user</div>
           <label for="adminUserEmail">Email</label>
@@ -2984,7 +2998,11 @@
             <button class="btn secondary hidden" id="adminCancelButton" type="button" onclick="resetAdminForm()">Cancel</button>
           </div>
         </div>
+        <div class="admin-sub-heading">Users</div>
         <div class="admin-user-list" id="adminUserList"><p class="settings-note">Loading users...</p></div>
+        <details class="admin-drawer hidden" id="adminDeniedSection"><summary id="adminDeniedTitle">Denied</summary><div class="admin-user-list" id="adminDeniedList"></div></details>
+        <details class="admin-drawer hidden" id="adminRemovedSection"><summary id="adminRemovedTitle">Removed</summary><div class="admin-user-list" id="adminRemovedList"></div></details>
+        <p class="settings-note">Invite opens a ready-to-send Gmail as will@purosvagos.com. A person counts as signed in after their first sign-in with the email code.</p>
       </section>
 
       <section class="settings-panel hidden" data-settings-panel="feedback">
@@ -3019,10 +3037,23 @@
 
   <div id="notInvitedNotice" class="not-invited hidden" role="alertdialog" aria-modal="true" aria-labelledby="notInvitedTitle">
     <div class="not-invited-card">
-      <h2 id="notInvitedTitle">Not on the list yet</h2>
-      <p><strong id="notInvitedEmail">This email</strong> is signed in, but it is not on the Bandito invite list.</p>
-      <p>Ask the admin to add you, then open the app again.</p>
-      <div class="settings-actions"><a class="btn secondary" href="/cdn-cgi/access/logout">Sign in with a different email</a></div>
+      <div id="requestAccessForm" class="request-access-form">
+        <h2 id="notInvitedTitle">Request access</h2>
+        <p>You're signed in as <strong id="notInvitedEmail">this email</strong>, but you're not on the Bandito list yet. Send Will a request.</p>
+        <label for="requestFirst">First name</label>
+        <input id="requestFirst" maxlength="40" autocomplete="given-name">
+        <label for="requestLast">Last name</label>
+        <input id="requestLast" maxlength="40" autocomplete="family-name">
+        <div class="settings-feedback-status" id="requestAccessStatus" role="alert"></div>
+        <div class="settings-actions"><button class="btn" id="requestAccessButton" type="button" onclick="sendAccessRequest()">Request access</button></div>
+        <p>Wrong email? <a href="/cdn-cgi/access/logout">Sign out</a> and sign in with the right one.</p>
+      </div>
+      <div id="requestAccessSent" class="hidden">
+        <h2>Request sent</h2>
+        <p>Thanks. Will has your request for <strong id="requestSentEmail">this email</strong>.</p>
+        <p>You'll get in as soon as he approves it. Just open the app again later.</p>
+        <div class="settings-actions"><button class="btn" type="button" onclick="location.reload()">Check again</button><a class="btn secondary" href="/cdn-cgi/access/logout">Sign out</a></div>
+      </div>
     </div>
   </div>
 
@@ -3159,7 +3190,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.8.4';
+    const UI_VERSION = 'v1.9.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3269,13 +3300,38 @@
     }
 
     // Signed in, but the email is not on the invite list: explain instead of looping back to sign-in.
-    function showNotInvited(email) {
+    // v1.9.0: not on the list -> Request access form (or "Request sent" once one is in).
+    function showNotInvited(email, requestStatus) {
       const box = document.getElementById('notInvitedNotice');
       if (!box) return;
-      const emailEl = document.getElementById('notInvitedEmail');
-      if (emailEl) emailEl.textContent = email || 'This email';
+      const wasOpen = !box.classList.contains('hidden');
+      const sent = requestStatus === 'pending' || requestStatus === 'denied';
+      ['notInvitedEmail', 'requestSentEmail'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el && email) el.textContent = email;
+      });
+      if (sent || !wasOpen) {
+        document.getElementById('requestAccessForm').classList.toggle('hidden', sent);
+        document.getElementById('requestAccessSent').classList.toggle('hidden', !sent);
+      }
       box.classList.remove('hidden');
       document.body.classList.add('modal-open');
+    }
+
+    function sendAccessRequest() {
+      const first = document.getElementById('requestFirst').value.trim();
+      const last = document.getElementById('requestLast').value.trim();
+      const status = document.getElementById('requestAccessStatus');
+      if (!first || !last) { status.textContent = 'Enter your first and last name.'; return; }
+      const button = document.getElementById('requestAccessButton');
+      button.disabled = true;
+      status.textContent = 'Sending...';
+      postToGas('requestAccess', { first: first, last: last }).then(function(res) {
+        status.textContent = '';
+        showNotInvited(res.email || '', res.requestStatus || 'pending');
+      }).catch(function(err) {
+        status.textContent = 'Not sent: ' + (err.message || 'try again.');
+      }).then(function() { button.disabled = false; });
     }
 
     function apiFetch(method, action, data, timeoutMs) {
@@ -3300,7 +3356,7 @@
         if (res.status === 403) {
           return res.json().catch(function() { return {}; }).then(function(body) {
             if (body && body.code === 'NOT_INVITED') {
-              showNotInvited(body.email || '');
+              showNotInvited(body.email || '', body.requestStatus || '');
               const inviteErr = new Error(body.message || 'Not on the invite list');
               inviteErr.notInvited = true;
               throw inviteErr;
@@ -3526,39 +3582,145 @@
       setAdminStatus('');
     }
 
+    let adminRequests = [];
+    let adminDenied = [];
+    const INVITE_FROM = 'will@purosvagos.com';
+
     function loadAdminUsers() {
       const list = document.getElementById('adminUserList');
       return apiGet('adminListUsers').then(function(data) {
         adminUsers = data.users || [];
+        adminRequests = data.requests || [];
+        adminDenied = data.denied || [];
         renderAdminUsers();
       }).catch(function(err) {
         if (list) list.innerHTML = '<p class="settings-note">Could not load users. ' + escapeHtml(err.message || '') + '</p>';
       });
     }
 
+    function adminRequestRow(r, denied) {
+      const meta = 'Asked ' + escapeHtml(String(r.createdAt || '').slice(0, 10)) + (denied && r.decidedAt ? ' - Denied ' + escapeHtml(String(r.decidedAt).slice(0, 10)) : '');
+      const key = escapeHtml(JSON.stringify(r.email));
+      const buttons = '<button class="btn' + (denied ? ' secondary' : '') + ' compact" type="button" onclick="decideAccessRequest(' + key + ', \'approve\')">Approve</button>' +
+        (denied
+          ? '<button class="btn danger compact" type="button" onclick="decideAccessRequest(' + key + ', \'delete\')">Delete</button>'
+          : '<button class="btn danger compact" type="button" onclick="decideAccessRequest(' + key + ', \'deny\')">Deny</button>');
+      return '<div class="admin-user' + (denied ? ' inactive' : '') + '">' +
+        '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(r.name || r.email) + '</div>' +
+        '<div class="admin-user-email">' + escapeHtml(r.email) + '</div>' +
+        '<div class="admin-user-meta">' + meta + '</div></div>' +
+        '<div class="admin-user-actions">' + buttons + '</div></div>';
+    }
+
+    function adminUserRow(u, myEmail) {
+      const isMe = u.email === myEmail;
+      const signedIn = !!u.lastSeenAt;
+      const notInvited = u.active && !signedIn && !u.invitedAt;
+      const chips = (notInvited ? '<span class="admin-chip nv">Not invited</span>' : '') +
+        (u.isOwner ? '<span class="admin-chip">Owner</span>' : (u.role === 'admin' ? '<span class="admin-chip">Admin</span>' : '')) +
+        (u.active ? '' : '<span class="admin-chip off">Removed</span>') +
+        (isMe ? '<span class="admin-chip">You</span>' : '');
+      const seen = signedIn ? 'Last used ' + escapeHtml(u.lastSeenAt.slice(0, 10))
+        : (u.invitedAt ? 'Invited ' + escapeHtml(u.invitedAt.slice(0, 10)) + ' - has not signed in yet' : 'Has not signed in yet');
+      let buttons = '';
+      if (u.active && !signedIn) {
+        buttons += '<button class="btn' + (u.invitedAt ? ' secondary' : '') + ' compact" type="button" onclick="inviteAdminUser(' + u.id + ')">' + (u.invitedAt ? 'Resend' : 'Invite') + '</button>';
+      }
+      buttons += '<button class="btn secondary compact" type="button" onclick="editAdminUser(' + u.id + ')">Edit</button>';
+      if (u.active && !u.isOwner) {
+        buttons += '<button class="btn secondary compact" type="button" onclick="setAdminUserAdmin(' + u.id + ', ' + (u.role === 'admin' ? 'false' : 'true') + ')">' + (u.role === 'admin' ? 'Remove admin' : 'Make admin') + '</button>';
+      }
+      if (!isMe && !u.isOwner) {
+        buttons += u.active
+          ? '<button class="btn danger compact" type="button" onclick="setAdminUserActive(' + u.id + ', false)">Remove</button>'
+          : '<button class="btn compact" type="button" onclick="setAdminUserActive(' + u.id + ', true)">Restore</button>';
+      }
+      return '<div class="admin-user' + (u.active ? '' : ' inactive') + (notInvited ? ' not-invited-row' : '') + '">' +
+        '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(u.name || u.email) + chips + '</div>' +
+        (u.name ? '<div class="admin-user-email">' + escapeHtml(u.email) + '</div>' : '') +
+        '<div class="admin-user-meta">' + seen + '</div></div>' +
+        '<div class="admin-user-actions">' + buttons + '</div></div>';
+    }
+
     function renderAdminUsers() {
       const list = document.getElementById('adminUserList');
       if (!list) return;
-      if (!adminUsers.length) { list.innerHTML = '<p class="settings-note">No users yet.</p>'; return; }
       const myEmail = String(appState.email || '').toLowerCase();
-      list.innerHTML = adminUsers.map(function(u) {
-        const isMe = u.email === myEmail;
-        const chips = (u.role === 'admin' ? '<span class="admin-chip">Admin</span>' : '') +
-          (u.active ? '' : '<span class="admin-chip off">Removed</span>') +
-          (isMe ? '<span class="admin-chip">You</span>' : '');
-        const seen = u.lastSeenAt ? 'Last used ' + escapeHtml(u.lastSeenAt.slice(0, 10)) : 'Has not signed in yet';
-        let buttons = '<button class="btn secondary compact" type="button" onclick="editAdminUser(' + u.id + ')">Edit</button>';
-        if (!isMe) {
-          buttons += u.active
-            ? '<button class="btn danger compact" type="button" onclick="setAdminUserActive(' + u.id + ', false)">Remove</button>'
-            : '<button class="btn compact" type="button" onclick="setAdminUserActive(' + u.id + ', true)">Restore</button>';
-        }
-        return '<div class="admin-user' + (u.active ? '' : ' inactive') + '">' +
-          '<div class="admin-user-main"><div class="admin-user-name">' + escapeHtml(u.name || u.email) + chips + '</div>' +
-          (u.name ? '<div class="admin-user-email">' + escapeHtml(u.email) + '</div>' : '') +
-          '<div class="admin-user-meta">' + seen + '</div></div>' +
-          '<div class="admin-user-actions">' + buttons + '</div></div>';
-      }).join('');
+      const on = adminUsers.filter(function(u) { return u.active; });
+      const off = adminUsers.filter(function(u) { return !u.active; });
+
+      document.getElementById('adminRequestsSection').classList.toggle('hidden', !adminRequests.length);
+      document.getElementById('adminRequestsTitle').textContent = 'Access requests (' + adminRequests.length + ')';
+      document.getElementById('adminRequestList').innerHTML = adminRequests.map(function(r) { return adminRequestRow(r, false); }).join('');
+
+      list.innerHTML = on.length ? on.map(function(u) { return adminUserRow(u, myEmail); }).join('') : '<p class="settings-note">No users yet.</p>';
+
+      document.getElementById('adminDeniedSection').classList.toggle('hidden', !adminDenied.length);
+      document.getElementById('adminDeniedTitle').textContent = 'Denied (' + adminDenied.length + ')';
+      document.getElementById('adminDeniedList').innerHTML = adminDenied.map(function(r) { return adminRequestRow(r, true); }).join('');
+
+      document.getElementById('adminRemovedSection').classList.toggle('hidden', !off.length);
+      document.getElementById('adminRemovedTitle').textContent = 'Removed (' + off.length + ')';
+      document.getElementById('adminRemovedList').innerHTML = off.map(function(u) { return adminUserRow(u, myEmail); }).join('');
+    }
+
+    function decideAccessRequest(email, decision) {
+      const r = adminRequests.concat(adminDenied).find(function(x) { return x.email === email; });
+      const name = r ? (r.name || r.email) : email;
+      const send = function() {
+        postToGas('adminDecideRequest', { email: email, decision: decision }).then(function(res) {
+          toast(res.message || 'Saved.');
+          return loadAdminUsers();
+        }).catch(function(err) {
+          toast('Not saved: ' + (err.message || 'try again.'));
+        });
+      };
+      if (decision === 'deny') {
+        appConfirm({ title: 'Deny ' + name + '?', text: "They won't be told, and they can't send another request.", ok: 'Deny', danger: true })
+          .then(function(yes) { if (yes) send(); });
+        return;
+      }
+      if (decision === 'delete') {
+        appConfirm({ title: 'Delete the request from ' + name + '?', text: 'If they sign in again, they can send a new request.', ok: 'Delete', danger: true })
+          .then(function(yes) { if (yes) send(); });
+        return;
+      }
+      send();
+    }
+
+    // Opens a ready-to-send Gmail as the admin, then records that the invite went out.
+    function inviteAdminUser(id) {
+      const u = adminUsers.find(function(x) { return x.id === id; });
+      if (!u) return;
+      const first = String(u.name || '').split(' ')[0] || 'there';
+      const appUrl = location.origin;
+      const body = 'Hey ' + first + ',\n\nYou\'re set up on Bandito Taxito.\n\n1. Open ' + appUrl + '\n2. Enter this email address: ' + u.email +
+        '\n3. Check your email for a 6-digit code and enter it.\n\nTip: once it\'s open, use Add to Home Screen so it works like an app.\n\nWill';
+      window.open('https://mail.google.com/mail/?authuser=' + encodeURIComponent(INVITE_FROM) + '&view=cm&fs=1&to=' + encodeURIComponent(u.email) +
+        '&su=' + encodeURIComponent("You're invited to Bandito Taxito") + '&body=' + encodeURIComponent(body), '_blank', 'noopener');
+      postToGas('adminMarkInvited', { id: id }).then(function() {
+        return loadAdminUsers();
+      }).catch(function(err) {
+        toast('Invite not recorded: ' + (err.message || 'try again.'));
+      });
+    }
+
+    function setAdminUserAdmin(id, makeAdmin) {
+      const u = adminUsers.find(function(x) { return x.id === id; });
+      if (!u) return;
+      const name = u.name || u.email;
+      appConfirm(makeAdmin
+        ? { title: 'Make ' + name + ' an admin?', text: 'They will be able to approve people, add and remove users, and change admins.', ok: 'Make admin' }
+        : { title: 'Take admin away from ' + name + '?', text: 'They keep their account and records.', ok: 'Remove admin', danger: true })
+        .then(function(yes) {
+          if (!yes) return;
+          postToGas('adminSetUserAdmin', { id: id, admin: makeAdmin }).then(function(res) {
+            toast(res.message || 'Saved.');
+            return loadAdminUsers();
+          }).catch(function(err) {
+            toast('Not saved: ' + (err.message || 'try again.'));
+          });
+        });
     }
 
     function editAdminUser(id) {

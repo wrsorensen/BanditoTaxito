@@ -8,7 +8,13 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.4.9';
+const API_VERSION = 'api-v1.5.0';
+
+// api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
+// list send a request; the admin gets an email alert and approves or denies in Settings > Users.
+const APP_URL = 'https://bandito.purosvagos.com';
+const ALERT_TO = 'will@purosvagos.com';
+const ALERT_FROM = 'bandito@notify.purosvagos.com'; // must be on an onboarded Email Sending domain
 
 const RECEIPT_AI = {
   // 12/19 admin check: full flash models hung or 503 'high demand'; lite models answered in 1-5s.
@@ -66,7 +72,7 @@ const LOGBOOK_TYPES = {
 
 // Tables the user can export as CSV, and that go into the nightly backup.
 const EXPORT_TABLES = ['work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback'];
-const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback', 'audit_log', 'active_sessions'];
+const BACKUP_TABLES = ['users', 'settings', 'clients', 'work_log', 'mileage', 'receipts', 'notes', 'tax_notes', 'feedback', 'audit_log', 'active_sessions', 'requests'];
 const BACKUP_KEEP_DAYS = 90;
 
 // api-v1.4.9: GET may only run actions that change nothing. Everything else must be a same-origin POST,
@@ -102,7 +108,18 @@ export default {
       if (request.method !== 'GET' && !sameOrigin(request, url)) {
         throw new ApiError('Request blocked (wrong origin). Reload the app and try again.', 403, 'BAD_ORIGIN');
       }
-      const user = await requireUser(request, env, url);
+      const email = await signedInEmail(request, env, url);
+      const isApiCall = url.pathname === '/api';
+      // Read the action once (the body can only be read once).
+      const call = isApiCall ? await readApiCall(request, url) : null;
+      const user = await loadActiveUser(env, url, email);
+      if (!user) {
+        // Signed in but not on the list (or removed): the only thing they can do is ask for access.
+        if (call && request.method === 'POST' && call.action === 'requestAccess') {
+          return json(await submitAccessRequest(env, email, call.payload || {}));
+        }
+        throw await notInvitedError(env, email);
+      }
 
       // The app sends people here to sign in; Access shows the login page first.
       if (url.pathname === '/api/login') {
@@ -115,26 +132,8 @@ export default {
         return exportCsv(env, user, url.searchParams.get('table') || '');
       }
 
-      let action = url.searchParams.get('action') || '';
-      let payload = {};
-      if (request.method === 'POST') {
-        const body = await request.json().catch(() => null);
-        if (!body || typeof body !== 'object') throw new ApiError('Request body must be JSON.');
-        action = body.action || action;
-        payload = body.payload !== undefined ? body.payload : {};
-      } else if (request.method === 'GET') {
-        if (!GET_ACTIONS.has(clean(action))) throw new ApiError('This action needs a POST from the app.', 405, 'GET_NOT_ALLOWED');
-        const raw = url.searchParams.get('payload');
-        payload = raw ? parseJsonSafe(raw, {}) : {};
-        // Plain query params (like ?limit=50 or ?requestId=...) also count, as in Code.gs.
-        for (const [key, value] of url.searchParams) {
-          if (key !== 'action' && key !== 'payload' && payload[key] === undefined) payload[key] = value;
-        }
-      } else {
-        throw new ApiError('Method not allowed.', 405);
-      }
-
-      const result = await handleAction(env, ctx, user, clean(action), payload || {});
+      if (!call) throw new ApiError('Not found.', 404);
+      const result = await handleAction(env, ctx, user, call.action, call.payload || {});
       return json(result);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 500;
@@ -142,6 +141,7 @@ export default {
       const body = { ok: false, message: status === 500 ? 'Server error. Nothing was changed.' : err.message };
       if (err && err.code) body.code = err.code;
       if (err && err.email) body.email = err.email;
+      if (err && err.requestStatus !== undefined) body.requestStatus = err.requestStatus;
       return json(body, status);
     }
   },
@@ -157,7 +157,31 @@ export default {
 
 let accessKeysCache = { keys: null, fetchedAt: 0 };
 
-async function requireUser(request, env, url) {
+// Reads action + payload for /api. GET may only run read-only actions (api-v1.4.9).
+async function readApiCall(request, url) {
+  let action = url.searchParams.get('action') || '';
+  let payload = {};
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') throw new ApiError('Request body must be JSON.');
+    action = body.action || action;
+    payload = body.payload !== undefined ? body.payload : {};
+  } else if (request.method === 'GET') {
+    if (!GET_ACTIONS.has(clean(action))) throw new ApiError('This action needs a POST from the app.', 405, 'GET_NOT_ALLOWED');
+    const raw = url.searchParams.get('payload');
+    payload = raw ? parseJsonSafe(raw, {}) : {};
+    // Plain query params (like ?limit=50 or ?requestId=...) also count, as in Code.gs.
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'action' && key !== 'payload' && payload[key] === undefined) payload[key] = value;
+    }
+  } else {
+    throw new ApiError('Method not allowed.', 405);
+  }
+  return { action: clean(action), payload: payload || {} };
+}
+
+// The verified Access email (or the local dev email). Throws 401 if not signed in.
+async function signedInEmail(request, env, url) {
   let email = '';
 
   const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
@@ -171,7 +195,12 @@ async function requireUser(request, env, url) {
     email = String(claims.email || '').toLowerCase();
     if (!email) throw new ApiError('Sign in required.', 401);
   }
+  return email;
+}
 
+// The user row if this email is on the list and active; otherwise null.
+async function loadActiveUser(env, url, email) {
+  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   const stamp = nowStamp(env);
   let row = await env.DB.prepare('SELECT id, email, role, active, last_seen_at FROM users WHERE email = ?').bind(email).first();
   if (!row && isLocal && env.DEV_USER_EMAIL) {
@@ -181,11 +210,7 @@ async function requireUser(request, env, url) {
     await seedSettings(env, row.id);
   }
   // Invite list: only people an admin added (and not removed) get in.
-  if (!row || Number(row.active) !== 1) {
-    const err = new ApiError('This email is not on the Bandito invite list. Ask the admin to add you.', 403, 'NOT_INVITED');
-    err.email = email;
-    throw err;
-  }
+  if (!row || Number(row.active) !== 1) return null;
   if (String(row.last_seen_at || '').slice(0, 13) !== stamp.slice(0, 13)) {
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(stamp, row.id).run();
   }
@@ -305,6 +330,9 @@ async function handleAction(env, ctx, user, action, payload) {
     if (action === 'adminAddUser') return adminAddUser(env, user, payload);
     if (action === 'adminUpdateUser') return adminUpdateUser(env, user, payload);
     if (action === 'adminSetUserActive') return adminSetUserActive(env, user, payload);
+    if (action === 'adminSetUserAdmin') return adminSetUserAdmin(env, user, payload);
+    if (action === 'adminMarkInvited') return adminMarkInvited(env, user, payload);
+    if (action === 'adminDecideRequest') return adminDecideRequest(env, user, payload);
   }
 
   throw new ApiError('Unknown API action: ' + action);
@@ -320,20 +348,42 @@ function normalizeEmail(value) {
   return email;
 }
 
-function mapAdminUser(r) {
+const ADMIN_USER_COLS = 'id, email, display_name, role, active, created_at, last_seen_at, invited_by, deactivated_at, invited_at';
+
+function mapAdminUser(r, ownerId) {
   return {
     id: r.id, email: r.email, name: r.display_name || '', role: r.role || 'user', active: Number(r.active) === 1,
-    createdAt: r.created_at || '', lastSeenAt: r.last_seen_at || '', invitedBy: r.invited_by || '', deactivatedAt: r.deactivated_at || ''
+    createdAt: r.created_at || '', lastSeenAt: r.last_seen_at || '', invitedBy: r.invited_by || '', deactivatedAt: r.deactivated_at || '',
+    invitedAt: r.invited_at || '', isOwner: ownerId !== undefined && r.id === ownerId
   };
 }
 
+function mapRequest(r) {
+  return { email: r.email, first: r.first, last: r.last, name: (r.first + ' ' + r.last).trim(), status: r.status, createdAt: r.created_at || '', decidedAt: r.decided_at || '', decidedBy: r.decided_by || '', notified: !!r.notified_at };
+}
+
+// The owner is the first user ever added (Will). The owner is always an admin and can't be removed.
+async function ownerUserId(env) {
+  const row = await env.DB.prepare('SELECT MIN(id) AS id FROM users').first();
+  return row && row.id !== null ? Number(row.id) : 0;
+}
+
 async function adminListUsers(env) {
-  const res = await env.DB.prepare('SELECT id, email, display_name, role, active, created_at, last_seen_at, invited_by, deactivated_at FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, \'\'), email))').all();
-  return { ok: true, users: (res.results || []).map(mapAdminUser) };
+  const ownerId = await ownerUserId(env);
+  const res = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ' FROM users ORDER BY active DESC, LOWER(COALESCE(NULLIF(display_name, \'\'), email))').all();
+  const reqs = await env.DB.prepare("SELECT * FROM requests WHERE status IN ('pending', 'denied') ORDER BY COALESCE(decided_at, created_at) DESC").all();
+  const all = (reqs.results || []).map(mapRequest);
+  return {
+    ok: true,
+    ownerId: ownerId,
+    users: (res.results || []).map((r) => mapAdminUser(r, ownerId)),
+    requests: all.filter((r) => r.status === 'pending'),
+    denied: all.filter((r) => r.status === 'denied')
+  };
 }
 
 async function adminGetUser(env, id) {
-  const row = await env.DB.prepare('SELECT id, email, display_name, role, active, created_at, last_seen_at, invited_by, deactivated_at FROM users WHERE id = ?').bind(Number(id) || 0).first();
+  const row = await env.DB.prepare('SELECT ' + ADMIN_USER_COLS + ' FROM users WHERE id = ?').bind(Number(id) || 0).first();
   if (!row) throw new ApiError('User not found.', 404);
   return row;
 }
@@ -374,6 +424,7 @@ async function adminSetUserActive(env, admin, payload) {
   const row = await adminGetUser(env, payload.id);
   const active = payload.active === true || payload.active === 'true' || payload.active === 1;
   if (!active && row.id === admin.id) throw new ApiError('You cannot remove yourself.');
+  if (!active && row.id === await ownerUserId(env)) throw new ApiError('The owner account cannot be removed.');
   if (active) {
     await env.DB.prepare('UPDATE users SET active = 1, deactivated_at = NULL WHERE id = ?').bind(row.id).run();
   } else {
@@ -381,6 +432,119 @@ async function adminSetUserActive(env, admin, payload) {
   }
   await audit(env, admin.id, active ? 'USER_REACTIVATED' : 'USER_REMOVED', row.email);
   return { ok: true, message: active ? 'User restored.' : 'User removed. Their records are kept and come back if you restore them.', user: mapAdminUser(await adminGetUser(env, row.id)) };
+}
+
+async function adminSetUserAdmin(env, admin, payload) {
+  const row = await adminGetUser(env, payload.id);
+  const makeAdmin = payload.admin === true || payload.admin === 'true' || payload.admin === 1;
+  if (row.id === await ownerUserId(env)) throw new ApiError('The owner is always an admin.');
+  if (Number(row.active) !== 1) throw new ApiError('Restore this user first.');
+  await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(makeAdmin ? 'admin' : 'user', row.id).run();
+  await audit(env, admin.id, makeAdmin ? 'USER_ADMIN_ON' : 'USER_ADMIN_OFF', row.email);
+  return { ok: true, message: makeAdmin ? 'Now an admin.' : 'No longer an admin.', user: mapAdminUser(await adminGetUser(env, row.id)) };
+}
+
+// The admin opened an invite email for this user (the app opens Gmail; the server only records when).
+async function adminMarkInvited(env, admin, payload) {
+  const row = await adminGetUser(env, payload.id);
+  await env.DB.prepare('UPDATE users SET invited_at = ? WHERE id = ?').bind(nowStamp(env), row.id).run();
+  await audit(env, admin.id, row.invited_at ? 'USER_INVITE_RESENT' : 'USER_INVITE_SENT', row.email);
+  return { ok: true, message: 'Invite marked as sent.', user: mapAdminUser(await adminGetUser(env, row.id)) };
+}
+
+// Approve (pending or denied), deny (pending only), or delete (denied only) an access request.
+async function adminDecideRequest(env, admin, payload) {
+  const email = normalizeEmail(payload.email);
+  const decision = clean(payload.decision);
+  const stamp = nowStamp(env);
+  if (decision === 'delete') {
+    const res = await env.DB.prepare("DELETE FROM requests WHERE email = ? AND status = 'denied'").bind(email).run();
+    if (!(res.meta && res.meta.changes > 0)) throw new ApiError('That request is gone. Refresh the list.', 404);
+    await audit(env, admin.id, 'REQUEST_DELETED', email);
+    return { ok: true, message: 'Request deleted. If they sign in again, they can send a new one.' };
+  }
+  if (decision !== 'approve' && decision !== 'deny') throw new ApiError('Unknown decision.');
+  const allowed = decision === 'approve' ? "('pending', 'denied')" : "('pending')";
+  const req = await env.DB.prepare('SELECT * FROM requests WHERE email = ? AND status IN ' + allowed).bind(email).first();
+  if (!req) throw new ApiError('That request is gone. Refresh the list.', 404);
+  const name = (req.first + ' ' + req.last).trim();
+  if (decision === 'deny') {
+    await env.DB.prepare("UPDATE requests SET status = 'denied', decided_at = ?, decided_by = ? WHERE email = ?").bind(stamp, admin.email, email).run();
+    await audit(env, admin.id, 'REQUEST_DENIED', email);
+    return { ok: true, message: 'Denied ' + name + '.' };
+  }
+  const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  if (existing) {
+    await env.DB.prepare("UPDATE users SET active = 1, deactivated_at = NULL, display_name = COALESCE(NULLIF(display_name, ''), ?) WHERE id = ?").bind(name, existing.id).run();
+  } else {
+    await env.DB.prepare("INSERT INTO users (email, display_name, created_at, role, active, invited_by) VALUES (?, ?, ?, 'user', 1, ?)").bind(email, name, stamp, admin.email).run();
+    const row = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    await seedSettings(env, row.id);
+  }
+  await env.DB.prepare("UPDATE requests SET status = 'approved', decided_at = ?, decided_by = ? WHERE email = ?").bind(stamp, admin.email, email).run();
+  await audit(env, admin.id, 'REQUEST_APPROVED', email);
+  return { ok: true, message: 'Approved ' + name + '. They can open the app now. Tap Invite if you want to email them.' };
+}
+
+/* ------------------------------------------------------------------ */
+/* Request access (signed in, not on the list)                         */
+/* ------------------------------------------------------------------ */
+
+// Status of this email's request: '' (none, or approved before and later removed), 'pending' or 'denied'.
+async function accessRequestStatus(env, email) {
+  const row = await env.DB.prepare('SELECT status FROM requests WHERE email = ?').bind(email).first();
+  return row && row.status !== 'approved' ? row.status : '';
+}
+
+async function notInvitedError(env, email) {
+  const err = new ApiError('This email is not on the Bandito list yet.', 403, 'NOT_INVITED');
+  err.email = email;
+  err.requestStatus = await accessRequestStatus(env, email);
+  return err;
+}
+
+// The email comes from the verified Access sign-in, so it can't be faked or mistyped.
+async function submitAccessRequest(env, email, payload) {
+  const tidy = (v) => clean(v).replace(/\s+/g, ' ').slice(0, 40);
+  const first = tidy(payload.first);
+  const last = tidy(payload.last);
+  if (!first || !last) throw new ApiError('Enter your first and last name.');
+  const status = await accessRequestStatus(env, email);
+  const stamp = nowStamp(env);
+  if (status === 'pending') {
+    await env.DB.prepare('UPDATE requests SET first = ?, last = ? WHERE email = ?').bind(first, last, email).run();
+    return { ok: true, requestStatus: 'pending', email: email };
+  }
+  if (status === 'denied') return { ok: true, requestStatus: 'denied', email: email };
+  await env.DB.prepare("INSERT INTO requests (email, first, last, status, created_at) VALUES (?, ?, ?, 'pending', ?) ON CONFLICT(email) DO UPDATE SET first = excluded.first, last = excluded.last, status = 'pending', created_at = excluded.created_at, decided_at = NULL, decided_by = NULL, notified_at = NULL")
+    .bind(email, first, last, stamp).run();
+  await audit(env, null, 'REQUEST_SUBMITTED', email + ' ' + first + ' ' + last);
+  if (await alertAdmin(env, first + ' ' + last, email)) {
+    await env.DB.prepare('UPDATE requests SET notified_at = ? WHERE email = ?').bind(stamp, email).run();
+  }
+  return { ok: true, requestStatus: 'pending', email: email };
+}
+
+// Email the admin about a new request. Needs the EMAIL binding; returns false (never throws) if it fails.
+async function alertAdmin(env, name, email) {
+  if (!env.EMAIL) return false;
+  try {
+    await env.EMAIL.send({
+      from: { name: 'Bandito Taxito', email: ALERT_FROM },
+      to: ALERT_TO,
+      subject: 'Bandito access request: ' + name,
+      text: name + ' (' + email + ') asked for access to Bandito Taxito.\n\nApprove or deny in the app: Settings > Users.\n' + APP_URL,
+      html: '<p><b>' + escapeHtmlText(name) + '</b> (' + escapeHtmlText(email) + ') asked for access to Bandito Taxito.</p><p>Approve or deny in the app: <b>Settings &gt; Users</b>.</p><p><a href="' + APP_URL + '/">Open Bandito</a></p>'
+    });
+    return true;
+  } catch (err) {
+    console.log('BT_ALERT_EMAIL_FAILED ' + (err && err.message));
+    return false;
+  }
+}
+
+function escapeHtmlText(value) {
+  return String(value || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 async function saveByType(env, user, type, payload) {

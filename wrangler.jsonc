@@ -12,6 +12,10 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "bandito-taxito", "database_id": "cd03098c-7234-4c5b-9132-d82ae746fc35", "migrations_dir": "migrations" }
   ],
+  // v1.9.0: access-request alerts to the admin (Email Sending, same domain PV Dogleg uses).
+  "send_email": [
+    { "name": "EMAIL" }
+  ],
   "r2_buckets": [
     { "binding": "FILES", "bucket_name": "bandito-taxito-files" }
   ],
