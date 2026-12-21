@@ -2317,7 +2317,7 @@
     @media (max-width: 360px) {
       .header-admin-btn { height: 36px; padding: 0 10px 0 8px; font-size: 13px; }
     }
-    /* ---------- v1.11.2 Date boxes: same size as other inputs ----------
+    /* ---------- v1.11.2 Date boxes: same size as other inputs (v1.11.3: date text centered again) ----------
        Phones draw date/time inputs with their own min-width and extra height, so they came out
        oversized and could push past the screen. Keep the native picker, just size them like text inputs. */
     input[type="date"], input[type="datetime-local"], input[type="time"] {
@@ -2332,11 +2332,11 @@
       line-height: 20px;
       padding-top: 0;
       padding-bottom: 0;
-      text-align: left;
+      text-align: center;
     }
     input[type="date"]::-webkit-date-and-time-value,
     input[type="datetime-local"]::-webkit-date-and-time-value,
-    input[type="time"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 20px; }
+    input[type="time"]::-webkit-date-and-time-value { text-align: center; margin: 0; min-height: 20px; }
     input[type="date"]::-webkit-datetime-edit,
     input[type="datetime-local"]::-webkit-datetime-edit,
     input[type="time"]::-webkit-datetime-edit { padding: 0; }
@@ -3315,7 +3315,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.11.2';
+    const UI_VERSION = 'v1.11.3';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
