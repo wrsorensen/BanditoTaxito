@@ -2418,6 +2418,29 @@
     .ye-prompt-actions { display: grid; gap: 8px; }
     .ye-prompt-actions .btn { width: 100%; margin: 0; }
     .ye-prompt-actions .ye-link { justify-self: center; }
+
+    /* v1.16.0: set-aside estimate */
+    .est-hero { margin: 8px 0 4px; padding: 14px; border-radius: 16px; background: rgba(255, 250, 240, 0.85); border: 1px solid rgba(212, 179, 125, 0.7); text-align: center; }
+    .est-hero-label { font-size: 13px; font-weight: 800; color: var(--muted); }
+    .est-hero-num { margin: 4px 0; font-size: 34px; font-weight: 900; color: var(--primary-dark); }
+    .est-hero-sub { font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: 0.02em; }
+    .est-hero .btn { margin: 12px 0 0; }
+    .est-safe { margin-top: 10px; font-size: 14px; font-weight: 900; color: var(--ink); }
+    .est-safe span { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+    .est-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(212, 179, 125, 0.45); font-size: 14px; font-weight: 700; color: var(--ink); }
+    .est-row span:last-child { flex: 0 0 auto; font-weight: 900; text-align: right; }
+    .est-row.is-next { color: var(--primary-dark); }
+    .est-total { font-weight: 900; border-bottom: 0; }
+    .est-adj { display: grid; grid-template-columns: 1fr 90px 58px 40px; gap: 6px; margin: 6px 0; }
+    .est-adj input, .est-adj select { margin: 0; min-width: 0; }
+    .est-x { border: 0; background: none; color: var(--muted); font-size: 24px; cursor: pointer; }
+    .est-check { margin-top: 8px; }
+    .est-check span { font-size: 13px; }
+    .hard-flag { margin: 8px 0; padding: 12px 14px; border-radius: 14px; background: #b3261e; color: #fff; font-size: 14px; font-weight: 800; line-height: 1.35; }
+    .hard-flag strong { display: block; font-size: 15px; font-weight: 900; }
+    .hard-flag button { margin-top: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff; color: #b3261e; font: inherit; font-weight: 900; cursor: pointer; }
+    #estimateCard .slim-banner-text { white-space: normal; overflow: visible; text-overflow: clip; }
+    #homeView .slim-banner.flagged { background: rgba(179, 38, 30, 0.55); }
   </style>
 </head>
 <body>
@@ -2461,6 +2484,11 @@
       <div id="yearEndCard" class="slim-banner hidden">
         <span class="slim-banner-text"><strong>Tax docs <span id="yearEndCardYear"></span></strong> &middot; <span id="yearEndCardText"></span></span>
         <button class="slim-banner-btn" type="button" onclick="openYearEnd()">Open</button>
+      </div>
+
+      <div id="estimateCard" class="slim-banner hidden">
+        <span class="slim-banner-text"><strong id="estimateCardTitle"></strong> &middot; <span id="estimateCardText"></span></span>
+        <button class="slim-banner-btn" type="button" onclick="openEstimate()">Open</button>
       </div>
 
       <div class="dashboard-modules" id="dashboardModules">
@@ -2977,6 +3005,8 @@
       <label class="file-drop" for="incomeDocFile"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Fill from a photo</span><span class="file-drop-name">1099, invoice or pay stub. Never saved.</span></span></label>
       <input id="incomeDocFile" class="file-input-hidden" type="file" accept="image/*,application/pdf" onchange="readIncomeDocFile()">
       <p class="tiny" id="incomeDocStatus">Optional. Or just type it in.</p>
+      <label for="incomeWorkPick">Pay for a work entry? <span class="tiny">(optional)</span></label>
+      <select id="incomeWorkPick" onchange="pickIncomeWork()"><option value="">Not linked to a work entry</option></select>
       <label for="incomeDate">Date Paid</label>
       <input id="incomeDate" type="date">
       <label for="incomePayer">Paid By</label>
@@ -3073,6 +3103,18 @@
 
       <button class="ye-link ye-stop" type="button" id="yeStopBtn" onclick="toggleYearEndReminders()">Stop reminding me</button>
       <p class="tiny">Info to hand your tax preparer, not tax advice.</p>
+    </section>
+
+    <section id="estimateView" class="card hidden">
+      <div class="section-head">
+        <h2 class="section-title">Set aside for taxes</h2>
+        <button class="home-btn" onclick="leaveCurrentView()">&larr; Back</button>
+      </div>
+      <div class="ye-head-row">
+        <span class="ye-progress">Estimate</span>
+        <select id="estYear" aria-label="Tax year" onchange="estYearChanged()"></select>
+      </div>
+      <div id="estBody"></div>
     </section>
 
     <section id="reportView" class="card hidden">
@@ -3195,6 +3237,11 @@
               <span class="settings-menu-copy"><span class="settings-menu-title">Tax profile</span><span class="settings-menu-meta" id="settingsTaxProfileMeta">Filing status, state, set-aside %</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
+            <button class="settings-menu-btn" type="button" onclick="closeSettings(); openEstimate();">
+              <span class="settings-menu-icon"><span class="ui-icon icon-tax" aria-hidden="true"></span></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title">Set aside for taxes</span><span class="settings-menu-meta">Estimate, due dates, expected income</span></span>
+              <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
+            </button>
             <button class="settings-menu-btn" type="button" onclick="closeSettings(); openYearEnd();">
               <span class="settings-menu-icon"><span class="ui-icon icon-reports" aria-hidden="true"></span></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Year-end documents</span><span class="settings-menu-meta" id="settingsYearEndMeta">1099s, W-2, what changed this year</span></span>
@@ -3306,7 +3353,7 @@
           </select>
           <label for="taxProfileState">State you live in</label>
           <input id="taxProfileState" maxlength="2" placeholder="TX" autocapitalize="characters">
-          <label for="taxProfileReserve">Set aside % of side income</label>
+          <label for="taxProfileReserve">Income tax % for estimates <span class="tiny">(self-employment tax is added on top)</span></label>
           <input id="taxProfileReserve" inputmode="decimal" placeholder="25">
           <label for="taxProfileW2Wages">Other W-2 wages this year <span class="tiny">(optional)</span></label>
           <input id="taxProfileW2Wages" inputmode="decimal" placeholder="0.00">
@@ -3602,7 +3649,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.15.0';
+    const UI_VERSION = 'v1.16.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3698,6 +3745,7 @@
           initShareAndTips(appState.shareTag);
           renderYearEndBanner();
           maybeShowYearEndPrompt();
+          refreshEstimateCard();
         })
         .catch(function(err) {
           backendOkay = false;
@@ -4593,7 +4641,7 @@
       const isTab = TAB_VIEWS.indexOf(id) >= 0;
       const tabPart = viewStack.filter(function(v) { return TAB_VIEWS.indexOf(v) >= 0; }).slice(0, 1);
       // v1.15.0: a form opened from Year-end documents keeps that screen under it, so Back returns there.
-      const fromDocs = viewStack[viewStack.length - 1] === 'docsView' && FORM_VIEWS.indexOf(id) >= 0;
+      const fromDocs = ['docsView', 'estimateView'].indexOf(viewStack[viewStack.length - 1]) >= 0 && FORM_VIEWS.indexOf(id) >= 0;
       const target = id === 'homeView' ? [] : (isTab ? [id] : (fromDocs ? viewStack.concat(id) : tabPart.concat(id)));
       const diff = target.length - viewStack.length;
       for (let i = 0; i < diff; i++) pushAppLayer(id);
@@ -4673,7 +4721,7 @@
 
     function showView(id, options) {
       options = options || {};
-      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView', 'docsView'];
+      const views = ['homeView', 'startWorkView', 'endWorkView', 'receiptView', 'mileageView', 'noteView', 'taxView', 'incomeView', 'taxPaymentView', 'reportView', 'logbookView', 'calendarView', 'docsView', 'estimateView'];
       if (!options.keepCalendarDay) closeCalendarDay(options.fromBack === true);
       if (id !== 'reportView') closeReportScreen(options.fromBack === true);
       views.forEach(function(viewId) {
@@ -4692,6 +4740,9 @@
       if (id === 'calendarView') renderCalendarMonth();
       if (id === 'homeView') refreshCalendarWeek();
       if (id === 'docsView') renderYearEnd();
+      if (id === 'estimateView') { estDraftAdj = null; renderEstimate(); }
+      if (id === 'homeView' && backendOkay) refreshEstimateCard();
+      if (id === 'incomeView') loadIncomeWorkList();
       if (['docsView', 'incomeView', 'taxPaymentView'].indexOf(id) < 0) yearEndPending = null;
       if (id === 'startWorkView') applyWorkEntryMode(getWorkEntryMode());
       if (id === 'endWorkView') {
@@ -5598,6 +5649,7 @@
         amount: amount,
         method: val('incomeMethod'),
         form1099: val('income1099'),
+        workEntryId: incomeWorkId,
         notes: val('incomeNotes')
       };
       submitOrQueue('income', payload, 'Income saved.');
@@ -5649,7 +5701,8 @@
       };
       submitOrQueue('taxPayment', payload, 'Tax payment saved.');
       clearTaxPaymentForm();
-      showView(yearEndAfterSave(['est']) ? 'docsView' : 'homeView');
+      const fromEst = viewStack[viewStack.length - 2] === 'estimateView';
+      showView(yearEndAfterSave(['est']) ? 'docsView' : (fromEst ? 'estimateView' : 'homeView'));
     }
 
     function clearIncomeForm() {
@@ -5659,6 +5712,9 @@
       document.getElementById('incomeMethod').value = 'Direct deposit';
       document.getElementById('income1099').value = 'Not sure';
       document.getElementById('incomeDate').value = today();
+      incomeWorkId = '';
+      const wp = document.getElementById('incomeWorkPick');
+      if (wp) wp.value = '';
     }
 
     function clearTaxPaymentForm() {
@@ -6199,10 +6255,379 @@
       toast('Okay. Bandito will ask again next time you open the app.');
     }
 
+    /* ---------- v1.16.0: Set-aside estimates (ESTIMATES ONLY) ---------- */
+    // Figures checked on IRS.gov / SSA.gov 2026-12-21. Update each year:
+    // standard mileage rate (business), Social Security wage base. SE tax = 15.3% (12.4% SS + 2.9% Medicare) of 92.35% of profit.
+    const BT_TAX = {
+      mileRate: { 2025: 0.70, 2026: 0.725 },
+      wageBase: { 2025: 176100, 2026: 184500, 2027: 192300 },
+      pick: function(table, year) {
+        if (table[year] !== undefined) return { value: table[year], exact: true };
+        const known = Object.keys(table).map(Number).sort();
+        const y = known.filter(function(k) { return k <= year; }).pop() || known[0];
+        return { value: table[y], exact: false, from: y };
+      },
+      ymd: function(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); },
+      // IRS: Apr 15, Jun 15, Sep 15, Jan 15 (next year). A weekend or legal holiday moves it to the next business day.
+      dueDates: function(year) {
+        const roll = function(y, m, d) {
+          const dt = new Date(y, m, d);
+          for (let i = 0; i < 5; i++) {
+            const wd = dt.getDay();
+            // Martin Luther King Jr. Day = 3rd Monday of January (Jan 15-21).
+            const mlk = dt.getMonth() === 0 && wd === 1 && dt.getDate() >= 15 && dt.getDate() <= 21;
+            if (wd !== 0 && wd !== 6 && !mlk) break;
+            dt.setDate(dt.getDate() + 1);
+          }
+          return BT_TAX.ymd(dt);
+        };
+        return [
+          { q: 'Q1', n: 1, date: roll(year, 3, 15) },
+          { q: 'Q2', n: 2, date: roll(year, 5, 15) },
+          { q: 'Q3', n: 3, date: roll(year, 8, 15) },
+          { q: 'Q4', n: 4, date: roll(year + 1, 0, 15) }
+        ];
+      },
+      // Tax year whose next payment is still ahead: in early January that is last year's Q4.
+      activeYear: function(todayKey) {
+        const y = Number(todayKey.slice(0, 4));
+        return todayKey <= BT_TAX.dueDates(y - 1)[3].date ? y - 1 : y;
+      },
+      nextDue: function(year, todayKey) {
+        const list = BT_TAX.dueDates(year);
+        return list.filter(function(d) { return d.date >= todayKey; })[0] || list[3];
+      },
+      projected: function(plan, priorIncome) {
+        const base = plan && plan.base !== undefined && plan.base !== '' && plan.base !== null ? Number(plan.base) || 0 : (Number(priorIncome) || 0);
+        let adj = 0;
+        ((plan && plan.adjustments) || []).forEach(function(a) {
+          const v = Number(a.value) || 0;
+          adj += a.kind === 'percent' ? base * v / 100 : v;
+        });
+        return { base: base, adj: Math.round(adj * 100) / 100, total: Math.max(0, Math.round((base + adj) * 100) / 100) };
+      },
+      // inp: { year, today, data (taxEstimateData), plan, pct, w2Wages, w2Withholding }
+      estimate: function(inp) {
+        const year = inp.year;
+        const cur = (inp.data && inp.data.current) || {};
+        const prior = (inp.data && inp.data.prior) || {};
+        const rate = BT_TAX.pick(BT_TAX.mileRate, year);
+        const priorRate = BT_TAX.pick(BT_TAX.mileRate, year - 1).value;
+        const proj = BT_TAX.projected(inp.plan, prior.income);
+        const actualIncome = Number(cur.income) || 0;
+        const actualExpenses = (Number(cur.expenses) || 0) + (Number(cur.miles) || 0) * rate.value;
+        const useActual = actualIncome >= proj.total;
+        const income = useActual ? actualIncome : proj.total;
+        let expenses = actualExpenses;
+        let ratio = null;
+        if (!useActual && (Number(prior.income) || 0) > 0) {
+          ratio = Math.min(1, ((Number(prior.expenses) || 0) + (Number(prior.miles) || 0) * priorRate) / Number(prior.income));
+          expenses = Math.max(actualExpenses, ratio * income);
+        }
+        const profit = Math.max(0, income - expenses);
+        const net = profit * 0.9235;
+        const wb = BT_TAX.pick(BT_TAX.wageBase, year);
+        let ss = 0, med = 0;
+        if (net >= 400) {
+          ss = Math.min(net, Math.max(0, wb.value - (Number(inp.w2Wages) || 0))) * 0.124;
+          med = net * 0.029;
+        }
+        const se = ss + med;
+        const pct = Math.max(0, Math.min(60, Number(inp.pct) || 0));
+        const incomeTax = Math.max(0, profit - se / 2) * pct / 100;
+        const total = se + incomeTax;
+        const due = BT_TAX.nextDue(year, inp.today);
+        const paid = ((inp.data && inp.data.payments) || []).filter(function(p) { return p.taxYear === year && p.agency !== 'State'; })
+          .reduce(function(s, p) { return s + (Number(p.amount) || 0); }, 0);
+        const suggested = Math.max(0, total * due.n / 4 - paid);
+        let safe = null;
+        const priorTax = inp.plan && Number(inp.plan.priorTax) > 0 ? Number(inp.plan.priorTax) : 0;
+        if (priorTax) {
+          const annual = priorTax * (inp.plan.highAgi ? 1.1 : 1);
+          const w = Number(inp.w2Withholding) || 0;
+          safe = { annual: annual, suggested: Math.max(0, (annual - w) * due.n / 4 - paid) };
+        }
+        const r = function(x) { return Math.round(x); };
+        return {
+          year: year, due: due, dues: BT_TAX.dueDates(year), useActual: useActual, proj: proj, ratio: ratio,
+          actualIncome: actualIncome, income: r(income), expenses: r(expenses), actualExpenses: r(actualExpenses),
+          receipts: r(Number(cur.expenses) || 0), miles: Number(cur.miles) || 0, mileRate: rate,
+          profit: r(profit), se: r(se), ss: r(ss), med: r(med), pct: pct, incomeTax: r(incomeTax), total: r(total),
+          paid: r(paid), suggested: r(suggested), safe: safe ? { annual: r(safe.annual), suggested: r(safe.suggested) } : null,
+          wageBase: wb
+        };
+      }
+    };
+
+    const estState = { year: 0, data: {}, loading: {} };
+    function estPlans() {
+      let all = {};
+      try { all = JSON.parse((appState.settings && appState.settings.taxPlan) || '{}') || {}; } catch (e) { all = {}; }
+      return (all && typeof all === 'object') ? all : {};
+    }
+    function estPlan(year) { return estPlans()[year] || {}; }
+    function estMoney(n) { return '$' + Math.round(Number(n) || 0).toLocaleString('en-US'); }
+    function estLoad(year, force) {
+      if (estState.data[year] && !force) return Promise.resolve(estState.data[year]);
+      if (estState.loading[year]) return estState.loading[year];
+      const p = apiGet('taxEstimateData', { year: year }).then(function(res) {
+        estState.data[year] = (res && res.data) || null;
+        return estState.data[year];
+      });
+      estState.loading[year] = p;
+      p.then(function() { delete estState.loading[year]; }, function() { delete estState.loading[year]; });
+      return p;
+    }
+    function estCompute(year) {
+      const st = appState.settings || {};
+      const data = estState.data[year];
+      if (!data) return null;
+      return BT_TAX.estimate({
+        year: year, today: today(), data: data, plan: estPlan(year),
+        pct: st.taxReservePercent === undefined || st.taxReservePercent === '' ? 25 : st.taxReservePercent,
+        w2Wages: st.taxW2Wages, w2Withholding: st.taxW2Withholding
+      });
+    }
+    // Hard flag (Will 12/21): once a tax year is over, forms still marked "Still need" make the estimate unreliable.
+    // Loud, never blocking. "Got it" or "Don't have" clears a form.
+    // Counted as required: 1099-NEC/MISC when income was logged, W-2 when the tax profile has W-2 wages.
+    function estMissingForms(year, e) {
+      if (today() <= year + '-12-31') return [];
+      const d = yeGet(year);
+      const st = appState.settings || {};
+      const open = function(k) { return d.docs[k] !== 'done' && d.docs[k] !== 'none'; };
+      const out = [];
+      if (e && e.actualIncome > 0 && open('nec')) out.push('1099-NEC / 1099-MISC');
+      if (Number(st.taxW2Wages) > 0 && open('w2')) out.push('W-2');
+      return out;
+    }
+    function estFlagHtml(year, missing) {
+      if (!missing.length) return '';
+      return '<div class="hard-flag" role="alert"><strong>Missing ' + escapeHtml(missing.join(' and ')) + ' for ' + year + '</strong>' +
+        'Without accurate forms a valid estimate is basically impossible. Treat these numbers as a rough guess until you upload them or mark them Don\'t have.' +
+        '<br><button type="button" onclick="openYearEnd(' + year + ')">Upload forms</button></div>';
+    }
+    function estShortDate(key) {
+      const d = calParse(key);
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    // Home: "Q4 2026 due Jan 15, 2027 · set aside ~$X". Hidden until there is something to estimate.
+    function refreshEstimateCard(force) {
+      const year = BT_TAX.activeYear(today());
+      return estLoad(year, force).then(function() { renderEstimateCard(); }).catch(function() {});
+    }
+    function renderEstimateCard() {
+      const card = document.getElementById('estimateCard');
+      if (!card) return;
+      const year = BT_TAX.activeYear(today());
+      const e = estCompute(year);
+      const show = !!e && e.total > 0;
+      card.classList.toggle('hidden', !show);
+      if (!show) return;
+      setText('estimateCardTitle', 'Taxes ' + e.due.q + ' ' + year);
+      const missing = estMissingForms(year, e);
+      card.classList.toggle('flagged', missing.length > 0);
+      const due = calParse(e.due.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      setText('estimateCardText', (e.suggested > 0 ? '~' + estMoney(e.suggested) + ' by ' + due : 'paid up, next due ' + due) + (missing.length ? ' · forms missing' : ' · estimate'));
+    }
+
+    function openEstimate(year) {
+      estState.year = year || BT_TAX.activeYear(today());
+      showView('estimateView');
+    }
+    function estFillYears() {
+      const sel = document.getElementById('estYear');
+      if (!sel) return;
+      const active = BT_TAX.activeYear(today());
+      const y = Number(today().slice(0, 4));
+      const years = [active];
+      if (years.indexOf(y) < 0) years.push(y);
+      if (years.indexOf(y + 1) < 0 && Number(today().slice(5, 7)) >= 10) years.push(y + 1);
+      sel.innerHTML = years.map(function(n) { return '<option value="' + n + '">Tax year ' + n + '</option>'; }).join('');
+      sel.value = String(estState.year || active);
+    }
+    function estYearChanged() { estState.year = Number(val('estYear')); renderEstimate(); }
+
+    let estDraftAdj = null;    // adjustments being edited on screen (saved with Save)
+    function renderEstimate() {
+      estFillYears();
+      const year = estState.year || BT_TAX.activeYear(today());
+      const box = document.getElementById('estBody');
+      if (!box) return;
+      if (!estState.data[year]) {
+        box.innerHTML = '<p class="tiny">Loading your numbers...</p>';
+        estLoad(year).then(function() { if (currentViewId === 'estimateView') renderEstimate(); })
+          .catch(function() { box.innerHTML = '<p class="tiny">Could not load your numbers. Check your connection and try again.</p>'; });
+        return;
+      }
+      const plan = estPlan(year);
+      if (!estDraftAdj || estDraftAdj.year !== year) estDraftAdj = { year: year, list: (plan.adjustments || []).map(function(a) { return Object.assign({}, a); }) };
+      const e = estCompute(year);
+      const data = estState.data[year];
+      const st = appState.settings || {};
+      const dueRows = e.dues.map(function(d) {
+        const paidQ = (data.payments || []).filter(function(p) { return p.taxYear === year && p.period === d.q && p.agency !== 'State'; })
+          .reduce(function(s, p) { return s + (Number(p.amount) || 0); }, 0);
+        const past = d.date < today();
+        return '<div class="est-row' + (d.q === e.due.q ? ' is-next' : '') + '"><span>' + d.q + ' &middot; ' + escapeHtml(estShortDate(d.date)) + '</span><span>' +
+          (paidQ ? 'Paid ' + estMoney(paidQ) : (past ? 'No payment logged' : (d.q === e.due.q ? 'Next' : ''))) + '</span></div>';
+      }).join('');
+      const adjRows = estDraftAdj.list.map(function(a, i) {
+        return '<div class="est-adj"><input aria-label="Change" value="' + escapeHtml(a.label || '') + '" placeholder="What changes" oninput="estAdjEdit(' + i + ',\'label\',this.value)">' +
+          '<input aria-label="Amount" inputmode="decimal" value="' + escapeHtml(String(a.value === undefined ? '' : a.value)) + '" placeholder="0" oninput="estAdjEdit(' + i + ',\'value\',this.value)">' +
+          '<select aria-label="Percent or dollars" onchange="estAdjEdit(' + i + ',\'kind\',this.value)"><option value="amount"' + (a.kind !== 'percent' ? ' selected' : '') + '>$</option><option value="percent"' + (a.kind === 'percent' ? ' selected' : '') + '>%</option></select>' +
+          '<button type="button" class="est-x" aria-label="Remove" onclick="estAdjRemove(' + i + ')">&times;</button></div>';
+      }).join('');
+      const baseVal = plan.base !== undefined && plan.base !== '' ? plan.base : '';
+      const projNow = BT_TAX.projected({ base: baseVal, adjustments: estDraftAdj.list }, data.prior.income);
+      box.innerHTML = estFlagHtml(year, estMissingForms(year, e)) +
+        '<div class="est-hero"><div class="est-hero-label">' + e.due.q + ' ' + year + ' payment &middot; due ' + escapeHtml(estShortDate(e.due.date)) + '</div>' +
+        '<div class="est-hero-num">' + (e.suggested > 0 ? '~' + estMoney(e.suggested) : '$0') + '</div>' +
+        '<div class="est-hero-sub">ESTIMATE &middot; ' + (e.paid ? estMoney(e.paid) + ' paid for ' + year + ' so far' : 'no payments logged for ' + year) + '</div>' +
+        (e.safe ? '<div class="est-safe">Safe-harbor amount: ~' + estMoney(e.safe.suggested) + '<span>Based on last year\'s tax. Paying this on time generally avoids the IRS underpayment penalty.</span></div>' : '') +
+        '<button class="btn" type="button" onclick="estLogPayment()">Log a payment</button></div>' +
+
+        '<div class="ye-block-title">Expected income for ' + year + '</div>' +
+        '<p class="tiny">Last year you logged ' + estMoney(data.prior.income) + ' in income. Start from that and add what changes.</p>' +
+        '<label for="estBase">Starting point</label><input id="estBase" inputmode="decimal" placeholder="' + Math.round(data.prior.income || 0) + '" value="' + escapeHtml(String(baseVal)) + '" oninput="estPreview()">' +
+        '<label for="estChangesText">What changes this year?</label>' +
+        '<textarea id="estChangesText" maxlength="800" placeholder="Example: losing Rig 7 in June, 2 extra hitches at $450/day, 10% raise">' + escapeHtml(plan.note || '') + '</textarea>' +
+        '<div class="actions"><button class="btn secondary" type="button" id="estAiBtn" onclick="estAskAi()">Figure it out with AI</button></div>' +
+        '<p class="tiny" id="estAiStatus">AI only lists the changes. You check them; Bandito does the math.</p>' +
+        '<div id="estAdjList">' + adjRows + '</div>' +
+        '<button class="ye-link" type="button" onclick="estAdjAdd()">+ Add a change</button>' +
+        '<div class="est-row est-total"><span>Expected income</span><span id="estProjTotal">' + estMoney(projNow.total) + '</span></div>' +
+
+        '<div class="ye-block-title">Safe-harbor option</div>' +
+        '<label for="estPriorTax">Last year\'s total tax (from your 1040)</label><input id="estPriorTax" inputmode="decimal" placeholder="Optional" value="' + escapeHtml(String(plan.priorTax || '')) + '">' +
+        '<label class="settings-option est-check"><span>Last year\'s AGI was over $150,000 ($75,000 if married filing separately)</span><input type="checkbox" id="estHighAgi"' + (plan.highAgi ? ' checked' : '') + '></label>' +
+        '<div class="actions"><button class="btn" type="button" id="estSaveBtn" onclick="estSave()">Save</button></div>' +
+
+        '<div class="ye-block-title">How it\'s figured</div>' +
+        '<div class="est-row"><span>Income used (' + (e.useActual ? 'what you\'ve logged' : 'your expected income') + ')</span><span>' + estMoney(e.income) + '</span></div>' +
+        '<div class="est-row"><span>Expenses' + (e.useActual ? ' (receipts ' + estMoney(e.receipts) + ' + ' + Math.round(e.miles) + ' mi &times; ' + Math.round(e.mileRate.value * 1000) / 10 + '&cent;)' : ' (at last year\'s rate)') + '</span><span>&minus;' + estMoney(e.expenses) + '</span></div>' +
+        '<div class="est-row"><span>Profit</span><span>' + estMoney(e.profit) + '</span></div>' +
+        '<div class="est-row"><span>Self-employment tax (15.3% of 92.35%)</span><span>' + estMoney(e.se) + '</span></div>' +
+        '<div class="est-row"><span>Income tax at your ' + e.pct + '%</span><span>' + estMoney(e.incomeTax) + '</span></div>' +
+        '<div class="est-row est-total"><span>Year estimate</span><span>' + estMoney(e.total) + '</span></div>' +
+        '<div class="est-row"><span>Due by ' + e.due.q + ' (' + e.due.n + '/4), minus paid</span><span>' + estMoney(e.suggested) + '</span></div>' +
+        (e.mileRate.exact ? '' : '<p class="tiny">Using the ' + e.mileRate.from + ' mileage rate until the IRS posts ' + year + '\'s.</p>') +
+        '<p class="tiny">Change the income tax % in Settings, Tax profile. Uses income, receipts and mileage you logged in Bandito. Not tax advice; confirm with your tax preparer.</p>' +
+
+        '<div class="ye-block-title">' + year + ' due dates</div>' + dueRows +
+        '<p class="tiny">Federal (IRS). Dates move to the next business day for weekends and holidays; check IRS.gov.</p>';
+    }
+    function estAdjEdit(i, field, value) {
+      if (!estDraftAdj || !estDraftAdj.list[i]) return;
+      estDraftAdj.list[i][field] = value;
+      estPreview();
+    }
+    function estAdjAdd() { if (estDraftAdj) { estDraftAdj.list.push({ label: '', kind: 'amount', value: '' }); renderEstimateKeep(); } }
+    function estAdjRemove(i) { if (estDraftAdj) { estDraftAdj.list.splice(i, 1); renderEstimateKeep(); } }
+    // Re-render but keep what was typed in the boxes above the list.
+    function renderEstimateKeep() {
+      const keep = { base: val('estBase'), text: val('estChangesText'), prior: val('estPriorTax'), high: !!(document.getElementById('estHighAgi') || {}).checked };
+      renderEstimate();
+      setInputValue('estBase', keep.base); setInputValue('estChangesText', keep.text); setInputValue('estPriorTax', keep.prior);
+      const hi = document.getElementById('estHighAgi'); if (hi) hi.checked = keep.high;
+      estPreview();
+    }
+    function estPreview() {
+      const year = estState.year;
+      const data = estState.data[year];
+      if (!data || !estDraftAdj) return;
+      const base = String(val('estBase')).replace(/[^0-9.\-]/g, '');
+      const p = BT_TAX.projected({ base: base === '' ? '' : Number(base), adjustments: estDraftAdj.list }, data.prior.income);
+      setText('estProjTotal', estMoney(p.total));
+    }
+    function estAskAi() {
+      const year = estState.year;
+      const data = estState.data[year];
+      const text = val('estChangesText');
+      if (!text) { toast('Type what changes this year first.'); return; }
+      const btn = document.getElementById('estAiBtn');
+      if (btn) btn.disabled = true;
+      setText('estAiStatus', 'Working it out... this can take up to a minute.');
+      const base = String(val('estBase')).replace(/[^0-9.\-]/g, '');
+      apiFetch('POST', 'parseIncomeChanges', { text: text, base: base === '' ? data.prior.income : Number(base), payers: data.payers || [] }, 90000).then(function(res) {
+        if (!res || res.ok === false) throw new Error((res && res.message) || 'Could not work that out.');
+        const list = res.adjustments || [];
+        if (!list.length) { setText('estAiStatus', res.questions || 'No changes found. Add them by hand below.'); return; }
+        estDraftAdj.list = estDraftAdj.list.concat(list);
+        renderEstimateKeep();
+        setText('estAiStatus', 'Added ' + list.length + ' change' + (list.length === 1 ? '' : 's') + '. Check them, then tap Save.' + (res.questions ? ' ' + res.questions : ''));
+      }).catch(function(err) {
+        setText('estAiStatus', 'AI only lists the changes. You check them; Bandito does the math.');
+        aiErrorPopup('Could not work that out', err, 'Try again, or add the changes by hand.');
+      }).then(function() { if (btn) btn.disabled = false; });
+    }
+    function estSave() {
+      const year = estState.year;
+      const base = String(val('estBase')).replace(/[^0-9.]/g, '');
+      const prior = String(val('estPriorTax')).replace(/[^0-9.]/g, '');
+      const payload = {
+        year: year, base: base === '' ? '' : Number(base),
+        adjustments: (estDraftAdj ? estDraftAdj.list : []).map(function(a) { return { label: a.label, kind: a.kind, value: String(a.value).replace(/[^0-9.\-]/g, '') }; }),
+        note: val('estChangesText'), priorTax: prior === '' ? '' : Number(prior),
+        highAgi: !!(document.getElementById('estHighAgi') || {}).checked
+      };
+      const btn = document.getElementById('estSaveBtn');
+      if (btn) btn.disabled = true;
+      postToGas('saveTaxPlan', payload).then(function(res) {
+        if (res && res.settings) appState.settings = res.settings;
+        estDraftAdj = null;
+        renderEstimate();
+        renderEstimateCard();
+        toast('Saved. Estimate updated.');
+      }).catch(function(err) {
+        toast('Not saved: ' + ((err && err.message) || 'try again.'));
+      }).then(function() { if (btn) btn.disabled = false; });
+    }
+    function estLogPayment() {
+      const year = estState.year;
+      const e = estCompute(year);
+      showView('taxPaymentView');
+      const ys = document.getElementById('taxPayYear');
+      if (ys && [].some.call(ys.options, function(o) { return o.value === String(year); })) ys.value = String(year);
+      const ps = document.getElementById('taxPayPeriod');
+      if (ps && e) ps.value = e.due.q;
+      if (e && e.suggested > 0 && !val('taxPayAmount')) setInputValue('taxPayAmount', String(e.suggested));
+    }
+
+    /* Income form: pick a work entry to fill payer + estimated pay */
+    let incomeWorkList = [];
+    let incomeWorkId = '';
+    function loadIncomeWorkList() {
+      const sel = document.getElementById('incomeWorkPick');
+      if (!sel) return;
+      apiGet('workForIncome').then(function(res) {
+        incomeWorkList = (res && res.work) || [];
+        const opts = ['<option value="">Not linked to a work entry</option>'].concat(incomeWorkList.map(function(w) {
+          const a = shortDate(w.workStartDate || w.date), b = shortDate(w.workEndDate || '');
+          const when = b && b !== a ? friendlyDate(a) + ' to ' + friendlyDate(b) : friendlyDate(a);
+          const pay = Number(w.estimatedPay) > 0 ? ' · ' + money(w.estimatedPay) + ' est.' : '';
+          return '<option value="' + escapeHtml(w.id) + '">' + escapeHtml(when + ' · ' + (w.client || w.site || 'Work') + pay + (w.linked ? ' · already logged' : '')) + '</option>';
+        }));
+        sel.innerHTML = opts.join('');
+        sel.value = incomeWorkId;
+      }).catch(function() {});
+    }
+    function pickIncomeWork() {
+      incomeWorkId = val('incomeWorkPick');
+      const w = incomeWorkList.filter(function(x) { return x.id === incomeWorkId; })[0];
+      if (!w) return;
+      if (w.client && !val('incomePayer')) setInputValue('incomePayer', w.client);
+      if (Number(w.estimatedPay) > 0 && !val('incomeAmount')) setInputValue('incomeAmount', String(w.estimatedPay));
+      const a = shortDate(w.workStartDate || w.date), b = shortDate(w.workEndDate || '');
+      if (!val('incomeNotes')) setInputValue('incomeNotes', 'Work ' + (b && b !== a ? friendlyDate(a) + ' to ' + friendlyDate(b) : friendlyDate(a)) + (w.site ? ', ' + w.site : ''));
+      toast(w.linked ? 'This work entry already has income logged. Check before saving.' : 'Filled from the work entry. Check the amount.');
+    }
+
     function taxProfileSummary() {
       const st = appState.settings || {};
       const parts = [st.taxFilingStatus, st.taxState].filter(Boolean);
-      parts.push('set aside ' + (st.taxReservePercent || '25') + '%');
+      parts.push('income tax ' + (st.taxReservePercent || '25') + '%');
       return parts.join(' - ');
     }
 
@@ -6269,6 +6694,11 @@
         .then(function() {
           toast(successMessage || 'Saved.');
           window.setTimeout(refreshWeeklyReview, 3000);
+          // v1.16.0: income, receipts, miles and tax payments change the set-aside estimate.
+          if (['income', 'taxPayment', 'receipt', 'mileage'].indexOf(type) >= 0) {
+            estState.data = {};
+            if (currentViewId === 'estimateView') renderEstimate(); else if (currentViewId === 'homeView') refreshEstimateCard();
+          }
           if (!document.getElementById('logbookView').classList.contains('hidden')) window.setTimeout(refreshLogbook, 3500);
         })
         .catch(function(err) {

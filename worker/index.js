@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.10.0';
+const API_VERSION = 'api-v1.11.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -68,6 +68,11 @@ const YEAR_END_DOC_STATUS = ['', 'done', 'none'];
 const YEAR_END_CHANGES = ['filing', 'moved', 'dependents', 'vehicle', 'homeOffice', 'payers', 'equipment'];
 const YEAR_END_ANSWERS = ['', 'yes', 'no'];
 
+// api-v1.11.0: set-aside estimate plan per tax year (settings key taxPlan, JSON, no schema change):
+// {year: {base, adjustments:[{label, kind: 'percent'|'amount', value}], note, priorTax, highAgi}}.
+// The tax math runs in the app from logged totals; the AI only turns typed changes into adjustments.
+const TAX_PLAN_KEY = 'taxPlan';
+
 // Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
 const LOGBOOK_TYPES = {
   work: {
@@ -125,7 +130,7 @@ const GET_ACTIONS = new Set([
   'logbook', 'getLogbook',
   'taxSummary', 'getTaxSummary',
   'reportData', 'getReportData',
-  'calendarRange', 'getActiveSessions', 'getReceiptDraft',
+  'calendarRange', 'getActiveSessions', 'getReceiptDraft', 'taxEstimateData', 'workForIncome',
   'adminListUsers'
 ]);
 
@@ -341,6 +346,8 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'taxSummary' || action === 'getTaxSummary') return { ok: true, taxSummary: await getTaxSummary(env, user) };
   if (action === 'reportData' || action === 'getReportData') return { ok: true, report: await getReportData(env, user, payload) };
   if (action === 'calendarRange') return { ok: true, calendar: await getCalendarRange(env, user, payload) };
+  if (action === 'taxEstimateData') return { ok: true, data: await getTaxEstimateData(env, user, payload) };
+  if (action === 'workForIncome') return { ok: true, work: await getWorkForIncome(env, user) };
 
   if (action === 'updateLogbookEntry') return updateLogbookEntry(env, user, payload);
   if (action === 'softDeleteLogbookEntry') return softDeleteLogbookEntry(env, user, payload);
@@ -359,6 +366,8 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
   if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
   if (action === 'saveYearEnd') return saveYearEnd(env, user, payload);
+  if (action === 'saveTaxPlan') return saveTaxPlan(env, user, payload);
+  if (action === 'parseIncomeChanges') return parseIncomeChanges(env, user, payload);
   if (action === 'readTaxForm') return readTaxForm(env, user, payload);
   if (action === 'readIncomeDoc') return readIncomeDoc(env, user, payload);
   if (action === 'readOdometer') return readOdometer(env, user, payload);
@@ -1032,6 +1041,126 @@ async function saveYearEnd(env, user, payload) {
   await audit(env, user.id, 'SAVE_YEAR_END', year + ' ' + touched.join(','));
   const settings = Object.assign({}, s, { [YEAR_END_KEY]: JSON.stringify(all) });
   return { ok: true, message: 'Saved.', settings: settings };
+}
+
+// Read-only totals for the set-aside estimate: this tax year and the one before.
+// Expenses = receipts not marked reimbursable; business miles = mileage not marked reimbursed.
+async function getTaxEstimateData(env, user, payload) {
+  payload = payload || {};
+  const year = cleanTaxYear(payload.year) || Number(dateKey(new Date(), env).slice(0, 4));
+  const yr = (value) => Number(String(dateKey(value, env) || '').slice(0, 4));
+  const blank = () => ({ income: 0, incomeCount: 0, expenses: 0, miles: 0, lastDate: '' });
+  const out = { year: year, today: dateKey(new Date(), env), current: blank(), prior: blank(), payments: [], payers: [] };
+  const pick = (y) => (y === year ? out.current : (y === year - 1 ? out.prior : null));
+  const payers = {};
+  (await allRows(env, user, 'income')).forEach((r) => {
+    const t = pick(yr(r.paid_date || r.timestamp));
+    if (!t) return;
+    const amt = Number(r.amount) || 0;
+    t.income += amt; t.incomeCount += 1;
+    const d = dateKey(r.paid_date || r.timestamp, env);
+    if (d > t.lastDate) t.lastDate = d;
+    if (t === out.prior) { const k = clean(r.payer) || 'Unknown'; payers[k] = (payers[k] || 0) + amt; }
+  });
+  (await allRows(env, user, 'receipts')).forEach((r) => {
+    const t = pick(yr(r.receipt_date || r.timestamp));
+    if (t && clean(r.reimbursable).toLowerCase() !== 'yes') t.expenses += Number(r.amount) || 0;
+  });
+  (await allRows(env, user, 'mileage')).forEach((r) => {
+    const t = pick(yr(r.trip_date || r.timestamp));
+    if (t && clean(r.reimbursed).toLowerCase() !== 'yes') t.miles += Number(r.miles) || 0;
+  });
+  (await allRows(env, user, 'tax_payments')).forEach((r) => {
+    const ty = Number(r.tax_year) || yr(r.paid_date || r.timestamp);
+    if (ty !== year && ty !== year - 1) return;
+    out.payments.push({ taxYear: ty, agency: v(r.agency), period: v(r.period), amount: Number(r.amount) || 0, paidDate: dateKey(r.paid_date || r.timestamp, env) });
+  });
+  [out.current, out.prior].forEach((t) => { t.income = roundMoney(t.income) || 0; t.expenses = roundMoney(t.expenses) || 0; t.miles = Math.round(t.miles * 10) / 10; });
+  out.payers = Object.keys(payers).map((k) => ({ payer: k, total: roundMoney(payers[k]) || 0 })).sort((a, b) => b.total - a.total).slice(0, 12);
+  return out;
+}
+
+// Recent work entries for "Pick a work entry" on the Income form (last 25, newest first).
+async function getWorkForIncome(env, user) {
+  const linked = new Set((await allRows(env, user, 'income')).map((r) => clean(r.work_entry_id)).filter(Boolean));
+  return (await allRows(env, user, 'work_log')).map(mapWork)
+    .sort((a, b) => String(b.workEndDate || b.date || b.timestamp).localeCompare(String(a.workEndDate || a.date || a.timestamp)))
+    .slice(0, 25)
+    .map((w) => ({ id: w.id, client: w.client, site: w.site, date: w.date, workStartDate: w.workStartDate, workEndDate: w.workEndDate,
+      billableDays: w.billableDays, hours: w.hours, rate: w.rate, payType: w.payType, estimatedPay: w.estimatedPay, linked: linked.has(w.id) }));
+}
+
+function cleanAdjustments(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 12).map((a) => {
+    a = a || {};
+    const kind = pickChoice(a.kind, ['percent', 'amount'], 'amount');
+    let value = toNumber(a.value);
+    if (value === '') value = 0;
+    if (kind === 'percent') value = Math.max(-100, Math.min(500, Math.round(value * 10) / 10));
+    else value = Math.max(-10000000, Math.min(10000000, Math.round(value * 100) / 100));
+    return { label: clean(a.label).slice(0, 80), kind: kind, value: value };
+  }).filter((a) => a.label || a.value);
+}
+
+async function saveTaxPlan(env, user, payload) {
+  payload = payload || {};
+  const year = cleanTaxYear(payload.year);
+  if (!year) throw new ApiError('Pick a tax year.');
+  const s = await getSettings(env, user);
+  let all = {};
+  try { all = JSON.parse(s[TAX_PLAN_KEY] || '{}') || {}; } catch (e) { all = {}; }
+  if (typeof all !== 'object' || Array.isArray(all)) all = {};
+  const cur = (all[year] && typeof all[year] === 'object') ? all[year] : {};
+  const next = Object.assign({}, cur);
+  const money = (k, label) => {
+    if (!(k in payload)) return;
+    const n = toNumber(payload[k]);
+    if (n !== '' && (n < 0 || n > 100000000)) throw new ApiError(label + ' must be 0 or more.');
+    next[k] = n === '' ? '' : roundMoney(n);
+  };
+  money('base', 'Expected income');
+  money('priorTax', 'Last year\'s total tax');
+  if ('adjustments' in payload) next.adjustments = cleanAdjustments(payload.adjustments);
+  if ('note' in payload) next.note = clean(payload.note).slice(0, 500);
+  if ('highAgi' in payload) next.highAgi = !!payload.highAgi;
+  all[year] = next;
+  Object.keys(all).sort().reverse().slice(6).forEach((y) => delete all[y]);
+  await env.DB.prepare('INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value')
+    .bind(user.id, TAX_PLAN_KEY, JSON.stringify(all), 'Set-aside estimate plan (user-entered).').run();
+  await audit(env, user.id, 'SAVE_TAX_PLAN', String(year));
+  return { ok: true, message: 'Saved.', settings: Object.assign({}, s, { [TAX_PLAN_KEY]: JSON.stringify(all) }) };
+}
+
+// AI turns plain-English changes ("losing Rig 7 in June, 2 extra hitches") into adjustments.
+// It never returns a total or a tax amount; the app adds the adjustments up and the user confirms them.
+async function parseIncomeChanges(env, user, payload) {
+  payload = payload || {};
+  const text = clean(payload.text).slice(0, 800);
+  if (!text) throw new ApiError('Type what is changing this year.');
+  const base = roundMoney(toNumber(payload.base)) || 0;
+  const payers = (Array.isArray(payload.payers) ? payload.payers : []).slice(0, 12)
+    .map((p) => ({ payer: clean(p && p.payer).slice(0, 60), total: roundMoney(toNumber(p && p.total)) || 0 }));
+  try {
+    const prompt = [
+      'You help a self-employed US worker estimate this year\'s income from last year\'s.',
+      'Last year\'s logged income total: $' + base + '.',
+      'Last year by payer (JSON): ' + JSON.stringify(payers) + '.',
+      'The user describes what will change this year:  + text.replace(/"""/g, ) + .',
+      'Turn each change into one adjustment to last year\'s total. Return one JSON object only, no markdown: {"adjustments":[{"label":"","kind":"amount","value":0}],"questions":""}.',
+      'kind "percent" = percent change applied to last year\'s total (use for raises or cuts to all income); kind "amount" = dollars added (positive) or removed (negative).',
+      'For a lost payer, remove the share of that payer\'s total for the months lost (e.g. lost in June = about 7/12 of their year). For extra hitches or jobs, use any day rate or amount the user gives; if none is given, estimate from last year\'s totals and say so in the label.',
+      'label: short plain description, max 60 characters, like "Lose Rig 7 from June (about 7/12)".',
+      'questions: one short sentence asking for anything missing that would change the numbers a lot, otherwise empty string.',
+      'Never return a total, a tax amount or advice.'
+    ].join(' ');
+    const raw = await callGeminiJson(env, readerModel(env), [], prompt);
+    await audit(env, user.id, 'PARSE_INCOME_CHANGES', String((raw.adjustments || []).length || 0));
+    return { ok: true, adjustments: cleanAdjustments(raw.adjustments), questions: cleanAiText(raw.questions, 200) };
+  } catch (err) {
+    const m = String((err && err.message) || err);
+    console.log('BT_PARSE_CHANGES_FAILED ' + m.slice(0, 200));
+    return { ok: false, message: readerErrorText(m, 'changes') };
+  }
 }
 
 async function saveFeedback(env, ctx, user, payload) {
