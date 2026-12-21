@@ -2317,6 +2317,31 @@
     @media (max-width: 360px) {
       .header-admin-btn { height: 36px; padding: 0 10px 0 8px; font-size: 13px; }
     }
+    /* ---------- v1.11.2 Date boxes: same size as other inputs ----------
+       Phones draw date/time inputs with their own min-width and extra height, so they came out
+       oversized and could push past the screen. Keep the native picker, just size them like text inputs. */
+    input[type="date"], input[type="datetime-local"], input[type="time"] {
+      -webkit-appearance: none;
+      appearance: none;
+      display: block;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      height: 44px;
+      min-height: 44px;
+      line-height: 20px;
+      padding-top: 0;
+      padding-bottom: 0;
+      text-align: left;
+    }
+    input[type="date"]::-webkit-date-and-time-value,
+    input[type="datetime-local"]::-webkit-date-and-time-value,
+    input[type="time"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 20px; }
+    input[type="date"]::-webkit-datetime-edit,
+    input[type="datetime-local"]::-webkit-datetime-edit,
+    input[type="time"]::-webkit-datetime-edit { padding: 0; }
+    input[type="date"]::-webkit-calendar-picker-indicator,
+    input[type="datetime-local"]::-webkit-calendar-picker-indicator { margin: 0 0 0 4px; padding: 0; }
   </style>
 </head>
 <body>
@@ -3233,7 +3258,7 @@
         <p class="settings-note">Uploaded receipt and note files stay unchanged.</p>
         <form id="logbookEditForm" onsubmit="saveLogbookEdit(event)">
           <div class="logbook-edit-grid">
-            <div class="logbook-edit-field" data-logbook-edit-field="client"><label for="logbookEditClient">Client</label><input id="logbookEditClient"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="client"><label for="logbookEditClient">Client</label><input id="logbookEditClient" list="clientList"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="site"><label for="logbookEditSite">Site / Project</label><input id="logbookEditSite"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="date"><label for="logbookEditDate">Date</label><input id="logbookEditDate" type="date"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="status"><label for="logbookEditStatus">Status</label><input id="logbookEditStatus"></div>
@@ -3247,10 +3272,14 @@
             <div class="logbook-edit-field" data-logbook-edit-field="amount"><label for="logbookEditAmount">Amount</label><input id="logbookEditAmount" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="category"><label for="logbookEditCategory">Category</label><select id="logbookEditCategory"><option>Materials</option><option>Fuel</option><option>Tools</option><option>Meals</option><option>Parking/Tolls</option><option>Supplies</option><option>Other</option></select></div>
             <div class="logbook-edit-field" data-logbook-edit-field="reimbursable"><label for="logbookEditReimbursable">Reimbursable?</label><select id="logbookEditReimbursable"><option>Unknown</option><option>Yes</option><option>No</option></select></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="startOdometer"><label for="logbookEditStartOdometer">Start Odometer</label><input id="logbookEditStartOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="endOdometer"><label for="logbookEditEndOdometer">End Odometer</label><input id="logbookEditEndOdometer" inputmode="decimal" oninput="updateLogbookEditMiles()"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="miles"><label for="logbookEditMiles">Miles <span class="tiny">(auto from odometer)</span></label><input id="logbookEditMiles" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="from"><label for="logbookEditFrom">From</label><input id="logbookEditFrom"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="to"><label for="logbookEditTo">To</label><input id="logbookEditTo"></div>
-            <div class="logbook-edit-field full" data-logbook-edit-field="purpose"><label for="logbookEditPurpose">Purpose</label><input id="logbookEditPurpose"></div>
-            <div class="logbook-edit-field full" data-logbook-edit-field="noteType"><label for="logbookEditNoteType">Type</label><input id="logbookEditNoteType"></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="reimbursed"><label for="logbookEditReimbursed">Reimbursed?</label><select id="logbookEditReimbursed"><option>No</option><option>Yes</option><option>Unknown</option></select></div>
+            <div class="logbook-edit-field full" data-logbook-edit-field="purpose"><label for="logbookEditPurpose">Purpose</label><select id="logbookEditPurpose" onchange="toggleLogbookEditPurposeOther()"><option>Business/job travel</option><option>Client site visit</option><option>Supplies / parts run</option><option>Training / meeting</option><option>Other</option></select><input id="logbookEditPurposeOther" class="hidden" placeholder="Describe the purpose" style="margin-top:8px;"></div>
+            <div class="logbook-edit-field full" data-logbook-edit-field="noteType"><label for="logbookEditNoteType">Type</label><select id="logbookEditNoteType"><option>Note</option><option>Photo proof</option><option>Issue</option><option>Delay</option><option>Safety concern</option></select></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="note"><label for="logbookEditNote">Note</label><textarea id="logbookEditNote"></textarea></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="notes"><label for="logbookEditNotes">Notes</label><textarea id="logbookEditNotes"></textarea></div>
           </div>
@@ -3286,7 +3315,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.11.0';
+    const UI_VERSION = 'v1.11.2';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -6256,7 +6285,7 @@
       if (!item) return;
       const fieldsByType = {
         work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
-        mileage: ['client', 'site', 'date', 'from', 'to', 'purpose', 'notes'],
+        mileage: ['client', 'site', 'date', 'startOdometer', 'endOdometer', 'miles', 'from', 'to', 'purpose', 'reimbursed', 'notes'],
         receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status']
       };
@@ -6284,11 +6313,55 @@
       setSelectValueWithFallback('logbookEditReimbursable', item.reimbursable || 'Unknown');
       setInputValue('logbookEditFrom', item.from);
       setInputValue('logbookEditTo', item.to);
-      setInputValue('logbookEditPurpose', item.purpose);
-      setInputValue('logbookEditNoteType', item.noteType);
+      setInputValue('logbookEditStartOdometer', item.startOdometer);
+      setInputValue('logbookEditEndOdometer', item.endOdometer);
+      setInputValue('logbookEditMiles', item.miles);
+      const milesInput = document.getElementById('logbookEditMiles');
+      if (milesInput) milesInput.dataset.auto = '';
+      setSelectValueWithFallback('logbookEditReimbursed', item.reimbursed || 'No');
+      setLogbookEditPurpose(item.purpose);
+      setSelectValueWithFallback('logbookEditNoteType', item.noteType || 'Note');
       setInputValue('logbookEditNote', item.note);
       setInputValue('logbookEditNotes', item.notes);
       showLogbookControlPanel('edit');
+    }
+
+    // Mileage edit: same Purpose choices as the Mileage form; anything else shows under Other.
+    function setLogbookEditPurpose(value) {
+      const select = document.getElementById('logbookEditPurpose');
+      const other = document.getElementById('logbookEditPurposeOther');
+      if (!select) return;
+      value = value === null || value === undefined ? '' : String(value);
+      const found = Array.from(select.options).some(function(o) { return o.value === value; });
+      if (!value || found) {
+        select.value = value || 'Business/job travel';
+        if (other) other.value = '';
+      } else {
+        select.value = 'Other';
+        if (other) other.value = value;
+      }
+      toggleLogbookEditPurposeOther();
+    }
+
+    function toggleLogbookEditPurposeOther() {
+      const other = document.getElementById('logbookEditPurposeOther');
+      if (other) other.classList.toggle('hidden', val('logbookEditPurpose') !== 'Other');
+    }
+
+    function getLogbookEditPurpose() {
+      const choice = val('logbookEditPurpose');
+      if (choice === 'Other') return val('logbookEditPurposeOther') || 'Other';
+      return choice || 'Business/job travel';
+    }
+
+    // Miles follow the odometer readings while both are filled in; typing in Miles directly still works.
+    function updateLogbookEditMiles() {
+      const start = val('logbookEditStartOdometer');
+      const end = val('logbookEditEndOdometer');
+      if (!start || !end) return;
+      const miles = calculateMilesClient(start, end);
+      if (miles === '') return;
+      setInputValue('logbookEditMiles', miles);
     }
 
     function setInputValue(id, value) {
@@ -6316,7 +6389,9 @@
         },
         mileage: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
-          from: val('logbookEditFrom'), to: val('logbookEditTo'), purpose: val('logbookEditPurpose'), notes: val('logbookEditNotes')
+          from: val('logbookEditFrom'), to: val('logbookEditTo'), purpose: getLogbookEditPurpose(), notes: val('logbookEditNotes'),
+          startOdometer: val('logbookEditStartOdometer'), endOdometer: val('logbookEditEndOdometer'), miles: val('logbookEditMiles'),
+          reimbursed: val('logbookEditReimbursed')
         },
         receipt: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
@@ -6329,6 +6404,16 @@
       };
       const updates = updatesByType[item.type];
       if (!updates) return;
+      if (item.type === 'mileage') {
+        if (updates.startOdometer && updates.endOdometer && Number(updates.endOdometer) < Number(updates.startOdometer)) {
+          toast('End odometer is lower than start odometer.');
+          return;
+        }
+        // An open trip that now has an end reading is finished.
+        if (updates.endOdometer && String(item.status || '').toUpperCase() === 'OPEN') {
+          updates.status = 'Complete';
+        }
+      }
       // Hours are only sent when typed in; otherwise the server works them out from the times.
       const hoursInput = document.getElementById('logbookEditHours');
       if (item.type === 'work' && hoursInput && hoursInput.value !== hoursInput.dataset.original) updates.hours = hoursInput.value;
@@ -6341,6 +6426,13 @@
       }
       setLogbookControlBusy(true);
       postToGas('updateLogbookEntry', { type: item.type, id: item.id, updates: updates, source: UI_VERSION + ' Logbook' }).then(function() {
+        if (updates.status === 'Complete' && item.type === 'mileage') {
+          const active = getActiveMileageSession();
+          if (active && active.mileageId === item.id) {
+            localStorage.removeItem(MILEAGE_SESSION_KEY);
+            renderActiveMileageSession();
+          }
+        }
         finishLogbookMutation('Record updated.');
       }).catch(function(err) {
         setLogbookControlBusy(false);
