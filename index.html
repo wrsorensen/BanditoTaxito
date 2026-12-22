@@ -2419,6 +2419,10 @@
     .ye-prompt-actions .btn { width: 100%; margin: 0; }
     .ye-prompt-actions .ye-link { justify-self: center; }
 
+    /* v1.17.0: tracking-only checkbox on receipts */
+    .track-only { margin-top: 12px; }
+    .track-only small { display: block; margin-top: 2px; font-weight: 400; font-size: 13px; opacity: .8; }
+
     /* v1.16.0: set-aside estimate */
     .est-hero { margin: 8px 0 4px; padding: 14px; border-radius: 16px; background: rgba(255, 250, 240, 0.85); border: 1px solid rgba(212, 179, 125, 0.7); text-align: center; }
     .est-hero-label { font-size: 13px; font-weight: 800; color: var(--muted); }
@@ -2842,6 +2846,7 @@
           </select>
         </div>
       </div>
+      <label class="settings-option track-only"><span>Just for memory and tracking<small>Not a tax expense. Stays out of your estimate and CPA totals.</small></span><input type="checkbox" id="receiptTrackOnly"></label>
       <details class="receipt-extra" id="receiptMoreDetails">
         <summary>More receipt details</summary>
         <div class="row">
@@ -3173,6 +3178,7 @@
             <select id="expenseReportStatus">
               <option value="yes-unknown">Yes + Unknown</option>
               <option value="yes">Yes only</option>
+              <option value="track">Tracking only</option>
               <option value="all">All statuses</option>
             </select>
           </div>
@@ -3586,6 +3592,7 @@
             <div class="logbook-edit-field" data-logbook-edit-field="amount"><label for="logbookEditAmount">Amount</label><input id="logbookEditAmount" inputmode="decimal"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="category"><label for="logbookEditCategory">Category</label><select id="logbookEditCategory"><option>Materials</option><option>Fuel</option><option>Tools</option><option>Meals</option><option>Parking/Tolls</option><option>Supplies</option><option>Other</option></select></div>
             <div class="logbook-edit-field" data-logbook-edit-field="reimbursable"><label for="logbookEditReimbursable">Reimbursable?</label><select id="logbookEditReimbursable"><option>Unknown</option><option>Yes</option><option>No</option></select></div>
+            <div class="logbook-edit-field full" data-logbook-edit-field="trackOnly"><label class="settings-option track-only"><span>Just for memory and tracking<small>Not a tax expense. Stays out of your estimate and CPA totals.</small></span><input type="checkbox" id="logbookEditTrackOnly"></label></div>
             <details class="receipt-extra logbook-edit-field full" data-logbook-edit-field="receiptMore" id="logbookEditReceiptMore">
               <summary>More receipt details</summary>
               <div class="row">
@@ -3649,7 +3656,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.16.0';
+    const UI_VERSION = 'v1.17.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -5462,6 +5469,7 @@
         cardLast4: val('receiptCardLast4').replace(/\D/g, '').slice(-4),
         category: val('receiptCategory'),
         reimbursable: val('receiptReimbursable'),
+        trackOnly: document.getElementById('receiptTrackOnly').checked ? 'Yes' : '',
         notes: val('receiptNotes'),
         aiStatus: buildReceiptAiStatus()
       };
@@ -7119,13 +7127,13 @@
         '<h2 class="report-title">CPA / Tax Prep Report</h2>',
         '<p class="report-subtitle">' + escapeHtml(reportRangeLabel(report.range)) + ' | Generated ' + escapeHtml(formatReportGeneratedAt(report.generatedAt)) + '</p>'
       ];
-      if (buckets.indexOf('summary') !== -1) sections.push(renderReportSummary(report.summary || {}));
+      if (buckets.indexOf('summary') !== -1) sections.push(renderReportSummary(report.summary || {}, report.trackingOnly));
       if (buckets.indexOf('work') !== -1) sections.push(renderReportWork(report.work || []));
       if (buckets.indexOf('receipts') !== -1) sections.push(renderReportReceipts(report));
       if (buckets.indexOf('mileage') !== -1) sections.push(renderReportMileage(report.mileage || []));
       if (buckets.indexOf('taxPayments') !== -1) sections.push(renderReportTaxPayments(report.taxPayments || []));
-      if (buckets.indexOf('vehicle') !== -1) sections.push(renderReportVehicle(report.receipts || [], report.reviewFlags || []));
-      if (buckets.indexOf('reimbursements') !== -1) sections.push(renderReportReimbursements(report.reimbursements || {}, report.receipts || []));
+      if (buckets.indexOf('vehicle') !== -1) sections.push(renderReportVehicle(taxReceiptsOnly(report.receipts), report.reviewFlags || []));
+      if (buckets.indexOf('reimbursements') !== -1) sections.push(renderReportReimbursements(report.reimbursements || {}, taxReceiptsOnly(report.receipts)));
       if (buckets.indexOf('review') !== -1) sections.push(renderReportFlags(report.reviewFlags || []));
       if (buckets.indexOf('missing') !== -1) sections.push(renderReportMissing(report.missingInfo || []));
 
@@ -7163,6 +7171,7 @@
       const site = val('expenseReportSite').toLowerCase();
       return (rows || []).filter(function(row) {
         const reimbursable = String(row.reimbursable || 'Unknown');
+        if (status === 'track' && row.trackOnly !== 'Yes') return false;
         if (status === 'yes' && reimbursable !== 'Yes') return false;
         if (status === 'yes-unknown' && reimbursable !== 'Yes' && reimbursable !== 'Unknown') return false;
         if (proof === 'has-proof' && !hasValue(row.fileUrl)) return false;
@@ -7186,7 +7195,7 @@
         '</tr></thead><tbody>' + rows.map(function(row) {
           const clientSite = [row.client, row.site].filter(hasValue).join(' / ');
           return '<tr>' + [
-            formatReportDate(row.date), row.vendor, row.category, clientSite, row.notes, money(row.amount), row.reimbursable
+            formatReportDate(row.date), row.vendor, row.category, clientSite, row.notes, money(row.amount), row.trackOnly === 'Yes' ? 'Tracking only' : row.reimbursable
           ].map(function(cell) {
             return '<td>' + escapeHtml(cell) + '</td>';
           }).join('') + '<td>' + receiptProofLinks(row.fileUrl) + '</td></tr>';
@@ -7201,7 +7210,7 @@
       }).join('<br>');
     }
 
-    function renderReportSummary(summary) {
+    function renderReportSummary(summary, trackingOnly) {
       const stats = [
         ['Work logs', summary.workCount || 0],
         ['Estimated pay', money(summary.estimatedPay)],
@@ -7212,6 +7221,7 @@
         ['Billable days (day rate)', numberText(summary.billableDays)],
         ['Hours (hourly)', numberText(summary.hourlyHours !== undefined ? summary.hourlyHours : summary.hours)]
       ];
+      if (trackingOnly && trackingOnly.count) stats.splice(4, 0, ['Tracking only (not in expense total)', money(trackingOnly.total)]);
       return '<section class="report-section"><h3>Summary</h3><div class="report-grid">' + stats.map(function(stat) {
         return '<div class="report-stat"><strong>' + escapeHtml(stat[1]) + '</strong><span>' + escapeHtml(stat[0]) + '</span></div>';
       }).join('') + '</div></section>';
@@ -7226,6 +7236,10 @@
       });
     }
 
+    function taxReceiptsOnly(rows) {
+      return (rows || []).filter(function(row) { return row.trackOnly !== 'Yes'; });
+    }
+
     function renderReportReceipts(report) {
       const categoryRows = (report.expenseByCategory || []).map(function(row) {
         return [row.category, money(row.total)];
@@ -7233,7 +7247,7 @@
       const categoryHtml = categoryRows.length
         ? reportTable(['Category', 'Total'], categoryRows)
         : '<div class="report-empty">No category totals for this range.</div>';
-      const receiptHtml = reportSection('Receipt Detail', report.receipts || [], ['Date', 'Vendor', 'Category', 'Amount', 'Reimbursable', 'Proof'], function(row) {
+      const receiptHtml = reportSection('Receipt Detail', taxReceiptsOnly(report.receipts), ['Date', 'Vendor', 'Category', 'Amount', 'Reimbursable', 'Proof'], function(row) {
         return [formatReportDate(row.date), row.vendor, row.category, money(row.amount), row.reimbursable, row.fileUrl ? 'Yes' : 'Missing'];
       });
       return '<section class="report-section"><h3>Receipts / Expenses</h3>' + categoryHtml + '</section>' + receiptHtml;
@@ -7684,7 +7698,7 @@
       const fieldsByType = {
         work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'startOdometer', 'endOdometer', 'miles', 'from', 'to', 'purpose', 'reimbursed', 'notes'],
-        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'receiptMore', 'notes'],
+        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'trackOnly', 'receiptMore', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status'],
         income: ['date', 'payer', 'amount', 'method', 'form1099', 'notes'],
         taxpay: ['date', 'amount', 'agency', 'taxState', 'taxYear', 'period', 'notes']
@@ -7711,6 +7725,7 @@
       setInputValue('logbookEditAmount', item.amount);
       setSelectValueWithFallback('logbookEditCategory', item.category);
       setSelectValueWithFallback('logbookEditReimbursable', item.reimbursable || 'Unknown');
+      document.getElementById('logbookEditTrackOnly').checked = item.trackOnly === 'Yes';
       setInputValue('logbookEditInvoiceNumber', item.invoiceNumber);
       setSelectValueWithFallback('logbookEditPaymentMethod', item.paymentMethod || 'Unknown');
       setInputValue('logbookEditSubtotal', item.subtotal);
@@ -7829,6 +7844,7 @@
         receipt: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
           vendor: val('logbookEditVendor'), amount: val('logbookEditAmount'), category: val('logbookEditCategory'), reimbursable: val('logbookEditReimbursable'), notes: val('logbookEditNotes'),
+          trackOnly: document.getElementById('logbookEditTrackOnly').checked ? 'Yes' : '',
           invoiceNumber: val('logbookEditInvoiceNumber'), paymentMethod: val('logbookEditPaymentMethod'), subtotal: val('logbookEditSubtotal'),
           salesTax: val('logbookEditSalesTax'), cardLast4: val('logbookEditCardLast4').replace(/\D/g, '').slice(-4)
         },
@@ -7939,7 +7955,7 @@
         return [item.client, [times, hrs].filter(Boolean).join(' \u00b7 '), item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
       }
       if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
-      if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.reimbursable ? 'Reimbursable: ' + item.reimbursable : ''].filter(Boolean).join(' - ');
+      if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.trackOnly === 'Yes' ? 'Tracking only' : (item.reimbursable ? 'Reimbursable: ' + item.reimbursable : '')].filter(Boolean).join(' - ');
       if (item.type === 'note') return [item.client, item.site, item.status].filter(Boolean).join(' - ');
       if (item.type === 'income') return [money(item.amount), item.method, item.form1099 === 'Yes' ? '1099 expected' : ''].filter(Boolean).join(' - ');
       if (item.type === 'taxpay') return [money(item.amount), [item.taxYear, item.period].filter(Boolean).join(' ')].filter(Boolean).join(' - ');
@@ -7987,6 +8003,7 @@
         addDetail(rows, 'Card Last 4', item.cardLast4);
         addDetail(rows, 'Category', item.category);
         addDetail(rows, 'Reimbursable', item.reimbursable);
+        addDetail(rows, 'Tracking Only', item.trackOnly === 'Yes' ? 'Yes, not a tax expense' : '');
         addDetail(rows, 'Notes', item.notes);
         if (item.fileUrl) rows.push('<div><strong>Receipt / Invoice File:</strong> <a href="' + escapeAttr(item.fileUrl) + '" target="_blank" rel="noopener">Open upload</a></div>');
       }
@@ -8815,7 +8832,7 @@
         if (field === 'client') return !val('receiptClient');
         if (field === 'site') return !val('receiptSite');
         if (field === 'notes') return !val('receiptNotes');
-        if (field === 'reimbursable') return val('receiptReimbursable') === 'Unknown';
+        if (field === 'reimbursable') return val('receiptReimbursable') === 'Unknown' && !document.getElementById('receiptTrackOnly').checked;
         return false;
       });
     }
@@ -8934,6 +8951,7 @@
       ['receiptFile', 'receiptAmount', 'receiptVendor', 'receiptInvoiceNumber', 'receiptSubtotal', 'receiptSalesTax', 'receiptCardLast4', 'receiptClient', 'receiptSite', 'receiptNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
       document.getElementById('receiptPaymentMethod').value = 'Unknown';
       document.getElementById('receiptReimbursable').value = 'Unknown';
+      document.getElementById('receiptTrackOnly').checked = false;
       document.getElementById('receiptCategory').value = 'Materials';
       resetReceiptAiState(true);
     }

@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.11.0';
+const API_VERSION = 'api-v1.12.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -87,7 +87,7 @@ const LOGBOOK_TYPES = {
   },
   receipt: {
     table: 'receipts', idCol: 'receipt_id',
-    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable', invoiceNumber: 'invoice_number', paymentMethod: 'payment_method', subtotal: 'subtotal', salesTax: 'sales_tax', cardLast4: 'card_last4' },
+    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable', invoiceNumber: 'invoice_number', paymentMethod: 'payment_method', subtotal: 'subtotal', salesTax: 'sales_tax', cardLast4: 'card_last4', trackOnly: 'track_only' },
     numberFields: ['amount', 'subtotal', 'salesTax']
   },
   note: {
@@ -705,6 +705,11 @@ async function syncQueuedItems(env, ctx, user, items) {
 
 // Inserts a record; if the same ID was already saved (a retried save), it is
 // left alone and reported as a duplicate instead of creating a second copy.
+// Checkbox values are stored as 'Yes' or blank.
+function yesOrBlank(value) {
+  return value === true || clean(value).toLowerCase() === 'yes' ? 'Yes' : '';
+}
+
 async function insertRecord(env, table, row) {
   const cols = Object.keys(row);
   const sql = 'INSERT INTO ' + table + ' (' + cols.join(', ') + ') VALUES (' + cols.map(() => '?').join(', ') + ') ON CONFLICT DO NOTHING';
@@ -859,7 +864,8 @@ async function saveReceipt(env, user, payload) {
     file_url: fileUrl, ai_status: clean(payload.aiStatus || 'Manual entry'), sync_source: clean(payload.syncSource || 'Online'),
     invoice_number: clean(payload.invoiceNumber), subtotal: toNumber(payload.subtotal), sales_tax: toNumber(payload.salesTax),
     payment_method: normalizeReceiptPaymentMethod(payload.paymentMethod),
-    card_last4: clean(payload.cardLast4).replace(/\D/g, '').slice(-4)
+    card_last4: clean(payload.cardLast4).replace(/\D/g, '').slice(-4),
+    track_only: yesOrBlank(payload.trackOnly)
   });
   await audit(env, user.id, result.duplicate ? 'SAVE_RECEIPT_DUPLICATE' : 'SAVE_RECEIPT', receiptId);
   return { ok: true, id: receiptId, fileUrl: fileUrl, duplicate: result.duplicate, message: 'Receipt saved.' };
@@ -1044,7 +1050,7 @@ async function saveYearEnd(env, user, payload) {
 }
 
 // Read-only totals for the set-aside estimate: this tax year and the one before.
-// Expenses = receipts not marked reimbursable; business miles = mileage not marked reimbursed.
+// Expenses = receipts not marked reimbursable or tracking only; business miles = mileage not marked reimbursed.
 async function getTaxEstimateData(env, user, payload) {
   payload = payload || {};
   const year = cleanTaxYear(payload.year) || Number(dateKey(new Date(), env).slice(0, 4));
@@ -1064,7 +1070,7 @@ async function getTaxEstimateData(env, user, payload) {
   });
   (await allRows(env, user, 'receipts')).forEach((r) => {
     const t = pick(yr(r.receipt_date || r.timestamp));
-    if (t && clean(r.reimbursable).toLowerCase() !== 'yes') t.expenses += Number(r.amount) || 0;
+    if (t && !yesOrBlank(r.track_only) && clean(r.reimbursable).toLowerCase() !== 'yes') t.expenses += Number(r.amount) || 0;
   });
   (await allRows(env, user, 'mileage')).forEach((r) => {
     const t = pick(yr(r.trip_date || r.timestamp));
@@ -1277,6 +1283,7 @@ async function updateLogbookEntry(env, user, payload) {
       if (value === null) throw new ApiError('Pick one of the listed options.');
     }
     if (config.required && config.required.indexOf(key) !== -1) value = requireAmount(value);
+    if (key === 'trackOnly') value = yesOrBlank(updates[key]);
     if (key === 'state') value = cleanState(value);
     if (key === 'taxYear') value = cleanTaxYear(value);
     sets.push(config.fields[key] + ' = ?');
@@ -1421,14 +1428,19 @@ async function getReportData(env, user, payload) {
   const taxNotes = (await allRows(env, user, 'tax_notes')).filter((r) => inRange(r.event_date || r.timestamp)).map(mapTaxNote);
   const taxPayments = (await allRows(env, user, 'tax_payments')).filter((r) => inRange(r.paid_date || r.timestamp)).map(mapTaxPayment);
 
+  // Tracking-only receipts stay in `receipts` (expense report) but out of every CPA number and flag.
+  const taxReceipts = receipts.filter((r) => !r.trackOnly);
+  const trackingReceipts = receipts.filter((r) => r.trackOnly);
+
   return {
     generatedAt: nowStamp(env),
     range: { startDate, endDate },
-    summary: buildReportSummary(work, receipts, mileage),
-    expenseByCategory: buildExpenseByCategory(receipts),
-    reimbursements: buildReimbursementSummary(receipts),
-    reviewFlags: buildReportReviewFlags(work, receipts, mileage),
-    missingInfo: buildReportMissingInfo(work, receipts, mileage),
+    summary: buildReportSummary(work, taxReceipts, mileage),
+    expenseByCategory: buildExpenseByCategory(taxReceipts),
+    trackingOnly: { count: trackingReceipts.length, total: round2(trackingReceipts.reduce((sum, r) => sum + reportNumber(r.amount), 0)) },
+    reimbursements: buildReimbursementSummary(taxReceipts),
+    reviewFlags: buildReportReviewFlags(work, taxReceipts, mileage),
+    missingInfo: buildReportMissingInfo(work, taxReceipts, mileage),
     work: sortReportRows(work),
     receipts: sortReportRows(receipts),
     mileage: sortReportRows(mileage),
@@ -1606,7 +1618,8 @@ function mapReceipt(r) {
     client: v(r.client), site: v(r.site), date: v(r.receipt_date), vendor: v(r.vendor), amount: v(r.amount),
     category: v(r.category), reimbursable: v(r.reimbursable), notes: v(r.notes),
     invoiceNumber: v(r.invoice_number), subtotal: v(r.subtotal), salesTax: v(r.sales_tax),
-    paymentMethod: v(r.payment_method), cardLast4: v(r.card_last4), fileUrl: v(r.file_url), aiStatus: v(r.ai_status)
+    paymentMethod: v(r.payment_method), cardLast4: v(r.card_last4), fileUrl: v(r.file_url), aiStatus: v(r.ai_status),
+    trackOnly: yesOrBlank(r.track_only)
   };
 }
 
