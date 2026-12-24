@@ -2653,7 +2653,7 @@
         <button id="workModeClock" type="button" onclick="setWorkEntryMode('clock')">Clock in</button>
       </div>
       <label>Company / Client</label>
-      <input id="startClient" list="clientList" placeholder="Default company/client if set" onchange="applyUsualHitchLength()">
+      <input id="startClient" list="clientList" placeholder="Client / company" onchange="applyUsualHitchLength()">
       <label>Project / Site</label>
       <input id="startSite" placeholder="Jobsite, plant, unit, location">
       <div id="hitchFields">
@@ -3719,8 +3719,7 @@
     const DASHBOARD_ORDER_KEY = 'banditoTaxitoDashboardOrder_v026';
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
-    const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.18.1';
+    const UI_VERSION = 'v1.18.2';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -4812,7 +4811,6 @@
       if (id === 'logbookView' && !options.skipRefresh) refreshLogbook();
       if (id === 'receiptView') {
         applyReceiptMode(getReceiptMode(), false);
-        applyReceiptContextDefaults();
       }
       if (id === 'reportView') setDefaultReportDates();
       if (id === 'taxPaymentView') prepTaxPaymentForm();
@@ -5239,7 +5237,6 @@
       document.getElementById('workModeClock').classList.toggle('active', !hitch);
       document.getElementById('startWorkTitle').textContent = hitch ? 'Log a Hitch' : 'Start Work';
       if (hitch) {
-        if (!val('startClient')) document.getElementById('startClient').value = defaultClient();
         if (!val('hitchStartDate')) document.getElementById('hitchStartDate').value = today();
         if (!val('hitchRate')) document.getElementById('hitchRate').value = defaultRate();
         applyUsualHitchLength();
@@ -5279,7 +5276,7 @@
       box.textContent = days && rate ? 'Estimated pay: $' + (days * rate).toFixed(2) : 'Estimated pay: \u2014';
     }
     function saveHitch() {
-      const client = val('startClient') || defaultClient();
+      const client = val('startClient');
       const site = val('startSite');
       const start = val('hitchStartDate');
       const end = val('hitchEndDate') || start;
@@ -5430,7 +5427,6 @@
         readyForReport: 'No'
       };
 
-      if (!payload.client) payload.client = defaultClient();
       if (!payload.site) {
         toast('Project/site is required.');
         return;
@@ -5487,7 +5483,7 @@
     function endWorkNow() {
       const active = getActiveSession() || {};
       const payload = {
-        client: val('endClient') || active.client,
+        client: val('endClient'),
         site: val('endSite') || active.site,
         workDate: active.workDate || (val('endTime') || '').slice(0, 10) || today(),
         startTime: active.startTime || '',
@@ -5507,7 +5503,6 @@
         reopenEntryId: active.reopenEntryId || ''
       };
 
-      if (!payload.client) payload.client = defaultClient();
       if (!payload.site || !payload.endTime) {
         toast('Project/site and end time are required.');
         return;
@@ -5553,7 +5548,6 @@
       readOptionalFiles(fileInput, function(filePayloads) {
         if (filePayloads.length === 1) payload.file = filePayloads[0];
         if (filePayloads.length > 1) payload.files = filePayloads;
-        saveLastReceiptContext(payload.client, payload.site);
         submitOrQueue('receipt', payload, 'Receipt sent.');
         clearReceiptForm();
         showView('homeView');
@@ -5867,6 +5861,20 @@
         receiptTrackAuto = false;
       }
       updateVehicleCostHint();
+      if (val('receiptAsset')) clearAiCompanySite();
+    }
+    // v1.18.2: a receipt for a truck, mower etc. has no company or site. Only what the AI filled is removed, never typed text.
+    function clearAiCompanySite() {
+      const draft = receiptAiDraftApplied && receiptAiDraftData ? receiptAiDraftData : null;
+      [['receiptClient', 'client'], ['receiptSite', 'site']].forEach(function(pair) {
+        const el = document.getElementById(pair[0]);
+        if (draft && draft[pair[1]] && el.value === String(draft[pair[1]]).trim()) el.value = '';
+        el.classList.remove('receipt-field-missing');
+      });
+      if (draft) updateReceiptAiReviewPanel(draft);
+    }
+    function receiptFieldNeeded(field) {
+      return !((field === 'client' || field === 'site') && val('receiptAsset'));
     }
     function updateVehicleCostHint() {
       const hint = document.getElementById('receiptVehicleHint');
@@ -7821,7 +7829,7 @@
       }).then(function(yes) {
         if (!yes) return;
         const session = {
-          client: item.client || defaultClient(),
+          client: item.client || '',
           site: item.site || '',
           workDate: shortDate(item.date) || today(),
           startTime: toDateTimeLocal(new Date()),
@@ -8344,7 +8352,7 @@
       }
 
       card.classList.remove('hidden');
-      text.textContent = (active.reopenEntryId ? 'Reopened \u2014 ' : '') + active.client + ' \u2014 ' + active.site + ' \u2014 Started: ' + friendlyDateTime(active.startTime);
+      text.textContent = (active.reopenEntryId ? 'Reopened \u2014 ' : '') + [active.client, active.site].filter(Boolean).join(' \u2014 ') + ' \u2014 Started: ' + friendlyDateTime(active.startTime);
     }
 
     function fillEndFromActiveSession() {
@@ -8534,13 +8542,8 @@
     }
 
     function applyDefaultSettings() {
-      const company = defaultClient();
       const rate = defaultRate();
       const payType = defaultPayType();
-      ['startClient', 'endClient', 'receiptClient', 'mileageClient', 'noteClient'].forEach(function(id) {
-        const el = document.getElementById(id);
-        if (el && !el.value && company) el.value = company;
-      });
       ['startRate', 'endRate'].forEach(function(id) {
         const el = document.getElementById(id);
         if (el && !el.value && rate) el.value = rate;
@@ -8550,14 +8553,6 @@
         if (el && payType) el.value = payType;
       });
       updatePayEstimate();
-    }
-
-    function defaultClient() {
-      const settings = appState.settings || {};
-      if (settings.defaultClientCompany) return settings.defaultClientCompany;
-      if (settings.defaultClient) return settings.defaultClient;
-      if ((appState.clients || []).length === 1) return appState.clients[0].name || '';
-      return '';
     }
 
     function defaultPayType() {
@@ -8616,37 +8611,6 @@
     function getReceiptMode() {
       const mode = localStorage.getItem(RECEIPT_MODE_KEY);
       return mode === 'manual' ? 'manual' : 'ai';
-    }
-
-    function getLastReceiptContext() {
-      try {
-        return JSON.parse(localStorage.getItem(RECEIPT_CONTEXT_KEY) || 'null') || {};
-      } catch (err) {
-        return {};
-      }
-    }
-
-    function saveLastReceiptContext(client, site) {
-      const context = {
-        client: String(client || '').trim(),
-        site: String(site || '').trim()
-      };
-      if (!context.client && !context.site) return;
-      localStorage.setItem(RECEIPT_CONTEXT_KEY, JSON.stringify(context));
-    }
-
-    function applyReceiptContextDefaults() {
-      const clientEl = document.getElementById('receiptClient');
-      const siteEl = document.getElementById('receiptSite');
-      if (!clientEl || !siteEl) return;
-      if (clientEl.value || siteEl.value) return;
-
-      const active = getActiveSession() || {};
-      const remembered = getLastReceiptContext();
-      const client = active.client || remembered.client || '';
-      const site = active.site || remembered.site || '';
-      if (client) clientEl.value = client;
-      if (site) siteEl.value = site;
     }
 
     function setReceiptMode(mode) {
@@ -8913,7 +8877,7 @@
     }
 
     function renderReceiptAiDraft(draft) {
-      const missing = Array.isArray(draft.missingFields) ? draft.missingFields : [];
+      const missing = (Array.isArray(draft.missingFields) ? draft.missingFields : []).filter(receiptFieldNeeded);
       applyReceiptAiDraft(true);
       markReceiptAiMissingFields(missing);
     }
@@ -8936,8 +8900,10 @@
       setReceiptValueFromDraft('receiptCardLast4', draft.cardLast4);
       setReceiptValueFromDraft('receiptCategory', draft.category);
       updateVehicleCostHint();
-      setReceiptValueFromDraft('receiptClient', draft.client);
-      setReceiptValueFromDraft('receiptSite', draft.site);
+      if (!val('receiptAsset')) {
+        setReceiptValueFromDraft('receiptClient', draft.client);
+        setReceiptValueFromDraft('receiptSite', draft.site);
+      }
       setReceiptValueFromDraft('receiptReimbursable', draft.reimbursable || 'Unknown');
 
       if (draft.notes) {
@@ -8956,7 +8922,7 @@
       const panel = document.getElementById('receiptAiPanel');
       if (!panel || !draft) return;
       const confidence = Number(draft.confidence) || 0;
-      const missing = Array.isArray(draft.missingFields) ? draft.missingFields : [];
+      const missing = (Array.isArray(draft.missingFields) ? draft.missingFields : []).filter(receiptFieldNeeded);
       const messages = ['AI filled the form. Confidence ' + confidence + '%.'];
       if (draft.needsCpaReview) messages.push('Needs CPA Review: ' + (draft.cpaReviewReason || 'AI marked this receipt for review.'));
       if (missing.length) messages.push('Check: ' + missing.map(receiptMissingFieldLabel).join(', ') + '.');
@@ -9063,7 +9029,7 @@
 
     function getOutstandingReceiptAiMissingFields() {
       if (!receiptAiDraftApplied || !receiptAiDraftData || !Array.isArray(receiptAiDraftData.missingFields)) return [];
-      return receiptAiDraftData.missingFields.filter(function(field) {
+      return receiptAiDraftData.missingFields.filter(receiptFieldNeeded).filter(function(field) {
         if (field === 'client') return !val('receiptClient');
         if (field === 'site') return !val('receiptSite');
         if (field === 'notes') return !val('receiptNotes');
