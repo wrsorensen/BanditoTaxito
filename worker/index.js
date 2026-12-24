@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.12.0';
+const API_VERSION = 'api-v1.13.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -23,7 +23,7 @@ const RECEIPT_AI = {
   draftMinutes: 10,
   maxImageBytes: 6 * 1024 * 1024,
   maxImageCount: 4,
-  categories: ['Materials', 'Fuel', 'Tools', 'Meals', 'Parking/Tolls', 'Supplies', 'Other'],
+  categories: ['Materials', 'Fuel', 'Tools', 'Meals', 'Parking/Tolls', 'Supplies', 'Repair/Service', 'Other'],
   reimbursableValues: ['Unknown', 'Yes', 'No'],
   paymentMethodValues: ['Unknown', 'Card', 'Cash', 'Check', 'Bank / ACH', 'Other'],
   missingFields: ['vendor', 'receiptDate', 'invoiceNumber', 'totalAmount', 'subtotal', 'salesTax', 'paymentMethod', 'cardLast4', 'category', 'client', 'site', 'notes', 'reimbursable']
@@ -73,6 +73,15 @@ const YEAR_END_ANSWERS = ['', 'yes', 'no'];
 // The tax math runs in the app from logged totals; the AI only turns typed changes into adjustments.
 const TAX_PLAN_KEY = 'taxPlan';
 
+// api-v1.13.0: My assets (trucks, tractors, mowers, land, home...). One JSON settings value:
+// [{id, name, use: 'Work'|'Personal'|'Both', active}]. Receipts store the id (receipts.asset_id), so a rename
+// keeps the history. Assets are hidden (active: false), never deleted.
+const ASSETS_KEY = 'assets';
+const ASSET_USES = ['Work', 'Personal', 'Both'];
+const MAX_ASSETS = 100;
+// Categories the standard mileage rate already covers for a car or truck.
+const VEHICLE_COST_CATEGORIES = ['Fuel', 'Repair/Service'];
+
 // Logbook edit rules: app field name -> D1 column. Same editable fields as Code.gs.
 const LOGBOOK_TYPES = {
   work: {
@@ -87,7 +96,7 @@ const LOGBOOK_TYPES = {
   },
   receipt: {
     table: 'receipts', idCol: 'receipt_id',
-    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable', invoiceNumber: 'invoice_number', paymentMethod: 'payment_method', subtotal: 'subtotal', salesTax: 'sales_tax', cardLast4: 'card_last4', trackOnly: 'track_only' },
+    fields: { client: 'client', site: 'site', date: 'receipt_date', notes: 'notes', vendor: 'vendor', amount: 'amount', category: 'category', reimbursable: 'reimbursable', invoiceNumber: 'invoice_number', paymentMethod: 'payment_method', subtotal: 'subtotal', salesTax: 'sales_tax', cardLast4: 'card_last4', trackOnly: 'track_only', assetId: 'asset_id' },
     numberFields: ['amount', 'subtotal', 'salesTax']
   },
   note: {
@@ -365,6 +374,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'saveIncome') return saveIncome(env, user, payload);
   if (action === 'saveTaxPayment') return saveTaxPayment(env, user, payload);
   if (action === 'saveTaxProfile') return saveTaxProfile(env, user, payload);
+  if (action === 'saveAsset') return saveAsset(env, user, payload);
   if (action === 'saveYearEnd') return saveYearEnd(env, user, payload);
   if (action === 'saveTaxPlan') return saveTaxPlan(env, user, payload);
   if (action === 'parseIncomeChanges') return parseIncomeChanges(env, user, payload);
@@ -865,7 +875,8 @@ async function saveReceipt(env, user, payload) {
     invoice_number: clean(payload.invoiceNumber), subtotal: toNumber(payload.subtotal), sales_tax: toNumber(payload.salesTax),
     payment_method: normalizeReceiptPaymentMethod(payload.paymentMethod),
     card_last4: clean(payload.cardLast4).replace(/\D/g, '').slice(-4),
-    track_only: yesOrBlank(payload.trackOnly)
+    track_only: yesOrBlank(payload.trackOnly),
+    asset_id: validRecordId(payload.assetId) || ''
   });
   await audit(env, user.id, result.duplicate ? 'SAVE_RECEIPT_DUPLICATE' : 'SAVE_RECEIPT', receiptId);
   return { ok: true, id: receiptId, fileUrl: fileUrl, duplicate: result.duplicate, message: 'Receipt saved.' };
@@ -999,6 +1010,40 @@ async function saveTaxProfile(env, user, payload) {
   return { ok: true, message: 'Tax profile saved.', settings: await getSettings(env, user) };
 }
 
+function parseAssets(raw) {
+  const list = parseJsonSafe(raw, []);
+  return (Array.isArray(list) ? list : []).filter((a) => a && a.id && a.name);
+}
+
+// Add an asset (no id) or change one (id + any of name, use, active).
+async function saveAsset(env, user, payload) {
+  payload = payload || {};
+  const s = await getSettings(env, user);
+  const list = parseAssets(s[ASSETS_KEY]);
+  const id = clean(payload.id);
+  let asset = id ? list.find((a) => a.id === id) : null;
+  if (id && !asset) throw new ApiError('Asset not found.', 404);
+  if (!asset) {
+    if (list.length >= MAX_ASSETS) throw new ApiError('That is the most assets one account can hold.');
+    asset = { id: makeId('AST'), name: '', use: 'Personal', active: true };
+    list.push(asset);
+  }
+  if (!id || 'name' in payload) {
+    const name = clean(payload.name).replace(/\s+/g, ' ').slice(0, 60);
+    if (!name) throw new ApiError('Enter a name.');
+    const dupe = list.find((a) => a !== asset && a.name.toLowerCase() === name.toLowerCase());
+    if (dupe) throw new ApiError(dupe.active === false ? 'You already have "' + dupe.name + '" (hidden). Tap Show to use it again.' : 'You already have "' + dupe.name + '".');
+    asset.name = name;
+  }
+  if ('use' in payload) asset.use = pickChoice(payload.use, ASSET_USES, 'Personal');
+  if ('active' in payload) asset.active = payload.active !== false;
+  const value = JSON.stringify(list);
+  await env.DB.prepare('INSERT INTO settings (user_id, key, value, notes) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value')
+    .bind(user.id, ASSETS_KEY, value, 'My assets list for receipts.').run();
+  await audit(env, user.id, 'SAVE_ASSET', asset.id);
+  return { ok: true, id: asset.id, message: 'Saved.', settings: Object.assign({}, s, { [ASSETS_KEY]: value }) };
+}
+
 // Year-end: merge one tax year's changes into the yearEnd settings value. Only known keys are kept.
 async function saveYearEnd(env, user, payload) {
   payload = payload || {};
@@ -1055,7 +1100,7 @@ async function getTaxEstimateData(env, user, payload) {
   payload = payload || {};
   const year = cleanTaxYear(payload.year) || Number(dateKey(new Date(), env).slice(0, 4));
   const yr = (value) => Number(String(dateKey(value, env) || '').slice(0, 4));
-  const blank = () => ({ income: 0, incomeCount: 0, expenses: 0, miles: 0, lastDate: '' });
+  const blank = () => ({ income: 0, incomeCount: 0, expenses: 0, vehicleCosts: 0, miles: 0, lastDate: '' });
   const out = { year: year, today: dateKey(new Date(), env), current: blank(), prior: blank(), payments: [], payers: [] };
   const pick = (y) => (y === year ? out.current : (y === year - 1 ? out.prior : null));
   const payers = {};
@@ -1070,7 +1115,9 @@ async function getTaxEstimateData(env, user, payload) {
   });
   (await allRows(env, user, 'receipts')).forEach((r) => {
     const t = pick(yr(r.receipt_date || r.timestamp));
-    if (t && !yesOrBlank(r.track_only) && clean(r.reimbursable).toLowerCase() !== 'yes') t.expenses += Number(r.amount) || 0;
+    if (!t || yesOrBlank(r.track_only) || clean(r.reimbursable).toLowerCase() === 'yes') return;
+    t.expenses += Number(r.amount) || 0;
+    if (VEHICLE_COST_CATEGORIES.indexOf(clean(r.category)) !== -1) t.vehicleCosts += Number(r.amount) || 0;
   });
   (await allRows(env, user, 'mileage')).forEach((r) => {
     const t = pick(yr(r.trip_date || r.timestamp));
@@ -1081,7 +1128,7 @@ async function getTaxEstimateData(env, user, payload) {
     if (ty !== year && ty !== year - 1) return;
     out.payments.push({ taxYear: ty, agency: v(r.agency), period: v(r.period), amount: Number(r.amount) || 0, paidDate: dateKey(r.paid_date || r.timestamp, env) });
   });
-  [out.current, out.prior].forEach((t) => { t.income = roundMoney(t.income) || 0; t.expenses = roundMoney(t.expenses) || 0; t.miles = Math.round(t.miles * 10) / 10; });
+  [out.current, out.prior].forEach((t) => { t.income = roundMoney(t.income) || 0; t.expenses = roundMoney(t.expenses) || 0; t.vehicleCosts = roundMoney(t.vehicleCosts) || 0; t.miles = Math.round(t.miles * 10) / 10; });
   out.payers = Object.keys(payers).map((k) => ({ payer: k, total: roundMoney(payers[k]) || 0 })).sort((a, b) => b.total - a.total).slice(0, 12);
   return out;
 }
@@ -1284,6 +1331,7 @@ async function updateLogbookEntry(env, user, payload) {
     }
     if (config.required && config.required.indexOf(key) !== -1) value = requireAmount(value);
     if (key === 'trackOnly') value = yesOrBlank(updates[key]);
+    if (key === 'assetId') value = validRecordId(value) || '';
     if (key === 'state') value = cleanState(value);
     if (key === 'taxYear') value = cleanTaxYear(value);
     sets.push(config.fields[key] + ' = ?');
@@ -1619,7 +1667,7 @@ function mapReceipt(r) {
     category: v(r.category), reimbursable: v(r.reimbursable), notes: v(r.notes),
     invoiceNumber: v(r.invoice_number), subtotal: v(r.subtotal), salesTax: v(r.sales_tax),
     paymentMethod: v(r.payment_method), cardLast4: v(r.card_last4), fileUrl: v(r.file_url), aiStatus: v(r.ai_status),
-    trackOnly: yesOrBlank(r.track_only)
+    trackOnly: yesOrBlank(r.track_only), assetId: v(r.asset_id)
   };
 }
 
@@ -1746,7 +1794,7 @@ async function callGeminiReceiptDraft(env, filePayloads) {
     'totalAmount: final charged total as a number, otherwise 0.',
     'paymentMethod: exactly Unknown, Card, Cash, Check, Bank / ACH, or Other. Normalize credit card, debit card, Visa, Mastercard, Amex, and Discover to Card.',
     'cardLast4: exactly four digits only when the last four card digits are visible, otherwise empty string. Never return a full card number.',
-    'category: exactly one of Materials, Fuel, Tools, Meals, Parking/Tolls, Supplies, Other.',
+    'category: exactly one of Materials, Fuel, Tools, Meals, Parking/Tolls, Supplies, Repair/Service, Other. Use Repair/Service for maintenance, repairs, oil changes, tires and parts for a vehicle, machine or property.',
     'client and site: empty strings unless clearly printed and identifiable on the receipt.',
     'notes: concise readable purchase summary, maximum 240 characters, with no claim that anything is deductible.',
     'reimbursable: exactly Unknown, Yes, or No. Use Unknown unless the receipt clearly supports another value.',
@@ -2157,6 +2205,11 @@ async function exportCsv(env, user, table) {
   }
   const res = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE user_id = ? ORDER BY rowid').bind(user.id).all();
   const rows = (res.results || []).map((r) => { const copy = Object.assign({}, r); delete copy.user_id; return copy; });
+  if (table === 'receipts') {
+    const names = {};
+    parseAssets((await getSettings(env, user))[ASSETS_KEY]).forEach((a) => { names[a.id] = a.name; });
+    rows.forEach((r) => { r.asset_name = names[r.asset_id] || ''; });
+  }
   const cols = rows.length ? Object.keys(rows[0]) : await tableColumns(env, table);
   const lines = [cols.map(csvCell).join(',')].concat(rows.map((r) => cols.map((c) => csvCell(r[c])).join(',')));
   await audit(env, user.id, 'EXPORT_CSV', table + ' rows=' + rows.length);

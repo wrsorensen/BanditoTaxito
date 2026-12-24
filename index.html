@@ -2421,6 +2421,11 @@
 
     /* v1.17.0: tracking-only checkbox on receipts */
     .track-only { margin-top: 12px; }
+    .asset-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(0,0,0,.12); }
+    .asset-row-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .asset-row-copy small { display: block; font-size: 13px; opacity: .75; }
+    .asset-row.is-hidden .asset-row-copy { opacity: .55; }
+    .asset-row button { min-height: 44px; padding: 0 10px; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
     .track-only small { display: block; margin-top: 2px; font-weight: 400; font-size: 13px; opacity: .8; }
 
     /* v1.16.0: set-aside estimate */
@@ -2827,13 +2832,14 @@
       <div class="row">
         <div>
           <label>Expense Category</label>
-          <select id="receiptCategory">
+          <select id="receiptCategory" onchange="updateVehicleCostHint()">
             <option>Materials</option>
             <option>Fuel</option>
             <option>Tools</option>
             <option>Meals</option>
             <option>Parking/Tolls</option>
             <option>Supplies</option>
+            <option>Repair/Service</option>
             <option>Other</option>
           </select>
         </div>
@@ -2846,7 +2852,11 @@
           </select>
         </div>
       </div>
-      <label class="settings-option track-only"><span>Just for memory and tracking<small>Not a tax expense. Stays out of your estimate and CPA totals.</small></span><input type="checkbox" id="receiptTrackOnly"></label>
+      <label for="receiptAsset">What's it for? <span class="tiny">(optional)</span></label>
+      <select id="receiptAsset" onchange="receiptAssetChanged()"></select>
+      <p class="tiny hidden" id="receiptAssetHint">Add your truck, mower, land or home in Settings, My assets.</p>
+      <label class="settings-option track-only"><span>Just for memory and tracking<small>Not a tax expense. Stays out of your estimate and CPA totals.</small></span><input type="checkbox" id="receiptTrackOnly" onchange="receiptTrackAuto = false; updateVehicleCostHint()"></label>
+      <p class="tiny hidden" id="receiptVehicleHint">Car or truck? The standard mileage rate already covers gas and repairs. If you deduct mileage for it, check the box above so it isn't counted twice.</p>
       <details class="receipt-extra" id="receiptMoreDetails">
         <summary>More receipt details</summary>
         <div class="row">
@@ -3174,6 +3184,10 @@
             <input id="expenseReportSite" placeholder="Optional">
           </div>
           <div>
+            <label for="expenseReportAsset">What's it for?</label>
+            <select id="expenseReportAsset" onchange="expenseReportAssetChanged()"></select>
+          </div>
+          <div>
             <label>Reimbursement Status</label>
             <select id="expenseReportStatus">
               <option value="yes-unknown">Yes + Unknown</option>
@@ -3236,6 +3250,11 @@
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('logbook')">
               <span class="settings-menu-icon"><span class="ui-icon icon-logbook" aria-hidden="true"></span></span>
               <span class="settings-menu-copy"><span class="settings-menu-title">Logbook Setup</span><span class="settings-menu-meta" id="settingsLogbookMeta">Default view and row density</span></span>
+              <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('assets')">
+              <span class="settings-menu-icon"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16V7h11v9"></path><path d="M13 10h4l4 3v3h-2"></path><path d="M9 16h6"></path><circle cx="6" cy="17" r="2"></circle><circle cx="17" cy="17" r="2"></circle></svg></span>
+              <span class="settings-menu-copy"><span class="settings-menu-title">My assets</span><span class="settings-menu-meta" id="settingsAssetsMeta">Trucks, mowers, land, home</span></span>
               <span class="settings-chevron" aria-hidden="true">&rsaquo;</span>
             </button>
             <button class="settings-menu-btn" type="button" onclick="showSettingsPanel('taxProfile')">
@@ -3334,6 +3353,33 @@
         </div>
       </section>
 
+
+      <section class="settings-panel hidden" data-settings-panel="assets">
+        <div class="settings-head">
+          <div class="settings-head-main">
+            <button class="settings-back" type="button" onclick="showSettingsPanel('home')" aria-label="Back to settings">&lsaquo;</button>
+            <h2>My assets</h2>
+          </div>
+          <button class="settings-close" type="button" onclick="closeSettings()" aria-label="Close settings"><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></button>
+        </div>
+        <p class="settings-note">Trucks, tractors, mowers, land, home. These show up under "What's it for?" on receipts.</p>
+        <div id="assetList"></div>
+        <div class="settings-form">
+          <label for="assetName" id="assetFormTitle">Add an asset</label>
+          <input id="assetName" maxlength="60" placeholder="Pickup, golf cart, home">
+          <label for="assetUse">Used for</label>
+          <select id="assetUse">
+            <option>Personal</option>
+            <option>Work</option>
+            <option value="Both">Work and personal</option>
+          </select>
+          <p class="tiny">Personal assets check "Just for memory and tracking" for you, so those receipts stay out of your taxes.</p>
+        </div>
+        <div class="settings-actions">
+          <button class="btn" type="button" id="assetSaveButton" onclick="saveAssetForm()">Add</button>
+          <button class="btn secondary hidden" type="button" id="assetCancelButton" onclick="resetAssetForm()">Cancel</button>
+        </div>
+      </section>
 
       <section class="settings-panel hidden" data-settings-panel="taxProfile">
         <div class="settings-head">
@@ -3590,8 +3636,9 @@
             <div class="logbook-edit-field full" data-logbook-edit-field="workPerformed"><label for="logbookEditWorkPerformed">Work Performed</label><textarea id="logbookEditWorkPerformed"></textarea></div>
             <div class="logbook-edit-field" data-logbook-edit-field="vendor"><label for="logbookEditVendor">Vendor</label><input id="logbookEditVendor"></div>
             <div class="logbook-edit-field" data-logbook-edit-field="amount"><label for="logbookEditAmount">Amount</label><input id="logbookEditAmount" inputmode="decimal"></div>
-            <div class="logbook-edit-field" data-logbook-edit-field="category"><label for="logbookEditCategory">Category</label><select id="logbookEditCategory"><option>Materials</option><option>Fuel</option><option>Tools</option><option>Meals</option><option>Parking/Tolls</option><option>Supplies</option><option>Other</option></select></div>
+            <div class="logbook-edit-field" data-logbook-edit-field="category"><label for="logbookEditCategory">Category</label><select id="logbookEditCategory"><option>Materials</option><option>Fuel</option><option>Tools</option><option>Meals</option><option>Parking/Tolls</option><option>Supplies</option><option>Repair/Service</option><option>Other</option></select></div>
             <div class="logbook-edit-field" data-logbook-edit-field="reimbursable"><label for="logbookEditReimbursable">Reimbursable?</label><select id="logbookEditReimbursable"><option>Unknown</option><option>Yes</option><option>No</option></select></div>
+            <div class="logbook-edit-field full" data-logbook-edit-field="asset"><label for="logbookEditAsset">What's it for?</label><select id="logbookEditAsset"></select></div>
             <div class="logbook-edit-field full" data-logbook-edit-field="trackOnly"><label class="settings-option track-only"><span>Just for memory and tracking<small>Not a tax expense. Stays out of your estimate and CPA totals.</small></span><input type="checkbox" id="logbookEditTrackOnly"></label></div>
             <details class="receipt-extra logbook-edit-field full" data-logbook-edit-field="receiptMore" id="logbookEditReceiptMore">
               <summary>More receipt details</summary>
@@ -3656,7 +3703,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.17.0';
+    const UI_VERSION = 'v1.18.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -3745,6 +3792,7 @@
           updateOnlineStatus();
           updateSettingsSummaries();
           renderClients(appState.clients || []);
+          refreshAssetSelects();
           applyDefaultSettings();
           reconcileWorkSession(appState.activeSessions || {});
           renderWeeklyReview(appState.weeklyReview || {});
@@ -4361,6 +4409,7 @@
       if (name === 'dashboard') setDashboardPreferenceInputs(getDashboardPreferences());
       if (name === 'logbook') setLogbookPreferenceInputs(getLogbookPreferences());
       if (name === 'taxProfile') fillTaxProfileForm();
+      if (name === 'assets') { resetAssetForm(); renderAssetList(); }
       updateSettingsSummaries();
       const sheet = document.querySelector('#appSettings .settings-sheet');
       if (sheet) sheet.scrollTop = 0;
@@ -4377,6 +4426,11 @@
       const logbookPrefs = getLogbookPreferences();
       const logbookMeta = document.getElementById('settingsLogbookMeta');
       if (logbookMeta) logbookMeta.textContent = logbookViewLabel(logbookPrefs.defaultView) + (logbookPrefs.compactRows ? ' - compact rows' : ' - comfortable rows');
+      const assetsMeta = document.getElementById('settingsAssetsMeta');
+      if (assetsMeta) {
+        const names = getAssets().filter(function(a) { return a.active !== false; }).map(function(a) { return a.name; });
+        assetsMeta.textContent = names.length ? names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : 'Trucks, mowers, land, home';
+      }
       const taxMeta = document.getElementById('settingsTaxProfileMeta');
       if (taxMeta) taxMeta.textContent = taxProfileSummary();
 
@@ -5469,6 +5523,7 @@
         cardLast4: val('receiptCardLast4').replace(/\D/g, '').slice(-4),
         category: val('receiptCategory'),
         reimbursable: val('receiptReimbursable'),
+        assetId: val('receiptAsset'),
         trackOnly: document.getElementById('receiptTrackOnly').checked ? 'Yes' : '',
         notes: val('receiptNotes'),
         aiStatus: buildReceiptAiStatus()
@@ -5747,6 +5802,131 @@
         if (src[k] && val(TAX_FILL_IDS[k]) !== '') markFilledFrom(TAX_FILL_IDS[k], src[k]);
       });
     }
+
+    // v1.18.0: My assets. List lives in the user's settings; receipts keep the asset id, so renames keep history.
+    var receiptTrackAuto = false; // true while the tracking box was checked by picking a personal asset
+    var assetEditId = '';
+    function getAssets() {
+      let list = [];
+      try { list = JSON.parse((appState.settings && appState.settings.assets) || '[]'); } catch (e) { list = []; }
+      return (Array.isArray(list) ? list : []).filter(function(a) { return a && a.id && a.name; })
+        .sort(function(a, b) { return a.name.localeCompare(b.name); });
+    }
+    function findAsset(id) {
+      return id ? getAssets().filter(function(a) { return a.id === id; })[0] : null;
+    }
+    function assetName(id) {
+      const a = findAsset(id);
+      return a ? a.name : '';
+    }
+    // Hidden assets only show when the receipt already uses them (all = reports, which cover old history).
+    function fillAssetSelect(selectId, selected, firstLabel, all) {
+      const el = document.getElementById(selectId);
+      if (!el) return;
+      el.innerHTML = '<option value="">' + escapeHtml(firstLabel || 'Nothing specific') + '</option>' +
+        (all ? '<option value="any">Any of my assets</option>' : '') +
+        getAssets().filter(function(a) { return all || a.active !== false || a.id === selected; }).map(function(a) {
+          return '<option value="' + escapeAttr(a.id) + '">' + escapeHtml(a.name + (a.active === false ? ' (hidden)' : '')) + '</option>';
+        }).join('');
+      if (selected && selected !== 'any' && !findAsset(selected)) el.insertAdjacentHTML('beforeend', '<option value="' + escapeAttr(selected) + '">Saved asset</option>');
+      el.value = selected || '';
+      if (el.selectedIndex < 0) el.value = '';
+    }
+    function refreshAssetSelects() {
+      fillAssetSelect('receiptAsset', val('receiptAsset'));
+      fillAssetSelect('expenseReportAsset', val('expenseReportAsset'), 'Everything', true);
+      const hint = document.getElementById('receiptAssetHint');
+      if (hint) hint.classList.toggle('hidden', getAssets().some(function(a) { return a.active !== false; }));
+    }
+    function receiptAssetChanged() {
+      const box = document.getElementById('receiptTrackOnly');
+      const a = findAsset(val('receiptAsset'));
+      if (a && a.use === 'Personal') {
+        if (!box.checked) { box.checked = true; receiptTrackAuto = true; }
+      } else if (receiptTrackAuto) {
+        box.checked = false;
+        receiptTrackAuto = false;
+      }
+      updateVehicleCostHint();
+    }
+    function updateVehicleCostHint() {
+      const hint = document.getElementById('receiptVehicleHint');
+      const cat = val('receiptCategory');
+      if (hint) hint.classList.toggle('hidden', (cat !== 'Fuel' && cat !== 'Repair/Service') || document.getElementById('receiptTrackOnly').checked);
+    }
+    // Picking an asset should show its whole history, not just reimbursable receipts.
+    function expenseReportAssetChanged() {
+      if (val('expenseReportAsset')) document.getElementById('expenseReportStatus').value = 'all';
+    }
+    function renderAssetTotals(rows) {
+      const totals = {};
+      rows.forEach(function(row) {
+        if (!row.assetId) return;
+        const t = totals[row.assetId] = totals[row.assetId] || { count: 0, total: 0 };
+        t.count += 1;
+        t.total += Number(row.amount) || 0;
+      });
+      const list = Object.keys(totals).map(function(id) { return [assetName(id) || 'Saved asset', String(totals[id].count), money(totals[id].total)]; })
+        .sort(function(a, b) { return a[0].localeCompare(b[0]); });
+      if (!list.length) return '';
+      return '<section class="report-section"><h3>Totals by Asset</h3>' + reportTable(['Asset', 'Receipts', 'Total'], list) + '</section>';
+    }
+    function renderAssetList() {
+      const el = document.getElementById('assetList');
+      if (!el) return;
+      const list = getAssets();
+      list.sort(function(a, b) { return (a.active === false) - (b.active === false); });
+      el.innerHTML = list.map(function(a) {
+        const hidden = a.active === false;
+        const id = escapeAttr(a.id);
+        return '<div class="asset-row' + (hidden ? ' is-hidden' : '') + '"><span class="asset-row-copy">' + escapeHtml(a.name) +
+          '<small>' + (a.use === 'Both' ? 'Work and personal' : escapeHtml(a.use || 'Personal')) + (hidden ? ' - hidden' : '') + '</small></span>' +
+          '<button type="button" data-asset-id="' + id + '" onclick="editAsset(this.dataset.assetId)">Edit</button>' +
+          '<button type="button" data-asset-id="' + id + '" onclick="setAssetActive(this.dataset.assetId, ' + hidden + ')">' + (hidden ? 'Show' : 'Hide') + '</button></div>';
+      }).join('');
+    }
+    function setAssetFormText(title, button, editing) {
+      document.getElementById('assetFormTitle').textContent = title;
+      document.getElementById('assetSaveButton').textContent = button;
+      document.getElementById('assetCancelButton').classList.toggle('hidden', !editing);
+    }
+    function resetAssetForm() {
+      assetEditId = '';
+      setInputValue('assetName', '');
+      document.getElementById('assetUse').value = 'Personal';
+      setAssetFormText('Add an asset', 'Add', false);
+    }
+    function editAsset(id) {
+      const a = findAsset(id);
+      if (!a) return;
+      assetEditId = id;
+      setInputValue('assetName', a.name);
+      document.getElementById('assetUse').value = a.use || 'Personal';
+      setAssetFormText('Edit asset', 'Save', true);
+      document.getElementById('assetName').focus();
+    }
+    function sendAsset(payload) {
+      const button = document.getElementById('assetSaveButton');
+      button.disabled = true;
+      return postToGas('saveAsset', payload).then(function(res) {
+        if (res && res.settings) appState.settings = res.settings;
+        refreshAssetSelects();
+        resetAssetForm();
+        renderAssetList();
+        updateSettingsSummaries();
+        toast('Saved.');
+      }).catch(function(err) {
+        toast('Not saved: ' + ((err && err.message) || 'try again.'));
+      }).then(function() { button.disabled = false; });
+    }
+    function saveAssetForm() {
+      const name = val('assetName');
+      if (!name) { toast('Enter a name.'); return; }
+      const payload = { name: name, use: val('assetUse') };
+      if (assetEditId) payload.id = assetEditId;
+      sendAsset(payload);
+    }
+    function setAssetActive(id, active) { sendAsset({ id: id, active: active }); }
 
     function saveTaxProfileForm() {
       const state = val('taxProfileState').toUpperCase().replace(/[^A-Z]/g, '');
@@ -6515,6 +6695,7 @@
         '<div class="ye-block-title">How it\'s figured</div>' +
         '<div class="est-row"><span>Income used (' + (e.useActual ? 'what you\'ve logged' : 'your expected income') + ')</span><span>' + estMoney(e.income) + '</span></div>' +
         '<div class="est-row"><span>Expenses' + (e.useActual ? ' (receipts ' + estMoney(e.receipts) + ' + ' + Math.round(e.miles) + ' mi &times; ' + Math.round(e.mileRate.value * 1000) / 10 + '&cent;)' : ' (at last year\'s rate)') + '</span><span>&minus;' + estMoney(e.expenses) + '</span></div>' +
+        (Number(data.current.miles) > 0 && Number(data.current.vehicleCosts) > 0 ? '<p class="tiny est-vehicle-warn"><strong>Possible double count:</strong> ' + estMoney(data.current.vehicleCosts) + ' of gas and repair receipts is counted along with your mileage. The mileage rate already covers those for a car or truck. In Logbook, check "Just for memory and tracking" on any that belong to the vehicle you log miles for.</p>' : '') +
         '<div class="est-row"><span>Profit</span><span>' + estMoney(e.profit) + '</span></div>' +
         '<div class="est-row"><span>Self-employment tax (15.3% of 92.35%)</span><span>' + estMoney(e.se) + '</span></div>' +
         '<div class="est-row"><span>Income tax at your ' + e.pct + '%</span><span>' + estMoney(e.incomeTax) + '</span></div>' +
@@ -7158,6 +7339,7 @@
           reportStat(String(proofCount), 'Receipt links attached') +
           reportStat(String(rows.length - proofCount), 'Missing proof') +
         '</div></section>',
+        renderAssetTotals(rows),
         renderExpenseReportTable(rows)
       ];
       preview.classList.remove('hidden');
@@ -7169,6 +7351,7 @@
       const proof = val('expenseReportProof') || 'all';
       const client = val('expenseReportClient').toLowerCase();
       const site = val('expenseReportSite').toLowerCase();
+      const asset = val('expenseReportAsset');
       return (rows || []).filter(function(row) {
         const reimbursable = String(row.reimbursable || 'Unknown');
         if (status === 'track' && row.trackOnly !== 'Yes') return false;
@@ -7176,6 +7359,8 @@
         if (status === 'yes-unknown' && reimbursable !== 'Yes' && reimbursable !== 'Unknown') return false;
         if (proof === 'has-proof' && !hasValue(row.fileUrl)) return false;
         if (proof === 'missing-proof' && hasValue(row.fileUrl)) return false;
+        if (asset === 'any' && !row.assetId) return false;
+        if (asset && asset !== 'any' && row.assetId !== asset) return false;
         if (client && String(row.client || '').toLowerCase().indexOf(client) === -1) return false;
         if (site && String(row.site || '').toLowerCase().indexOf(site) === -1) return false;
         return true;
@@ -7189,13 +7374,13 @@
     function renderExpenseReportTable(rows) {
       if (!rows.length) return '<section class="report-section"><h3>Itemized Expenses</h3><div class="report-empty">No receipts match these filters.</div></section>';
       return '<section class="report-section"><h3>Itemized Expenses</h3><table class="report-table"><thead><tr>' +
-        ['Date', 'Vendor', 'Category', 'Client / Site', 'Notes', 'Amount', 'Status', 'Receipt Proof'].map(function(header) {
+        ['Date', 'Vendor', 'Category', "What's It For", 'Client / Site', 'Notes', 'Amount', 'Status', 'Receipt Proof'].map(function(header) {
           return '<th>' + escapeHtml(header) + '</th>';
         }).join('') +
         '</tr></thead><tbody>' + rows.map(function(row) {
           const clientSite = [row.client, row.site].filter(hasValue).join(' / ');
           return '<tr>' + [
-            formatReportDate(row.date), row.vendor, row.category, clientSite, row.notes, money(row.amount), row.trackOnly === 'Yes' ? 'Tracking only' : row.reimbursable
+            formatReportDate(row.date), row.vendor, row.category, assetName(row.assetId), clientSite, row.notes, money(row.amount), row.trackOnly === 'Yes' ? 'Tracking only' : row.reimbursable
           ].map(function(cell) {
             return '<td>' + escapeHtml(cell) + '</td>';
           }).join('') + '<td>' + receiptProofLinks(row.fileUrl) + '</td></tr>';
@@ -7698,7 +7883,7 @@
       const fieldsByType = {
         work: ['client', 'site', 'date', 'status', 'startTime', 'endTime', 'hours', 'billableDays', 'workPerformed', 'notes'].concat(item.timeBlocks && item.timeBlocks.length > 1 ? ['blocksNote'] : []),
         mileage: ['client', 'site', 'date', 'startOdometer', 'endOdometer', 'miles', 'from', 'to', 'purpose', 'reimbursed', 'notes'],
-        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'trackOnly', 'receiptMore', 'notes'],
+        receipt: ['client', 'site', 'date', 'vendor', 'amount', 'category', 'reimbursable', 'asset', 'trackOnly', 'receiptMore', 'notes'],
         note: ['client', 'site', 'date', 'noteType', 'note', 'status'],
         income: ['date', 'payer', 'amount', 'method', 'form1099', 'notes'],
         taxpay: ['date', 'amount', 'agency', 'taxState', 'taxYear', 'period', 'notes']
@@ -7725,6 +7910,7 @@
       setInputValue('logbookEditAmount', item.amount);
       setSelectValueWithFallback('logbookEditCategory', item.category);
       setSelectValueWithFallback('logbookEditReimbursable', item.reimbursable || 'Unknown');
+      fillAssetSelect('logbookEditAsset', item.assetId || '');
       document.getElementById('logbookEditTrackOnly').checked = item.trackOnly === 'Yes';
       setInputValue('logbookEditInvoiceNumber', item.invoiceNumber);
       setSelectValueWithFallback('logbookEditPaymentMethod', item.paymentMethod || 'Unknown');
@@ -7844,7 +8030,7 @@
         receipt: {
           client: val('logbookEditClient'), site: val('logbookEditSite'), date: val('logbookEditDate'),
           vendor: val('logbookEditVendor'), amount: val('logbookEditAmount'), category: val('logbookEditCategory'), reimbursable: val('logbookEditReimbursable'), notes: val('logbookEditNotes'),
-          trackOnly: document.getElementById('logbookEditTrackOnly').checked ? 'Yes' : '',
+          assetId: val('logbookEditAsset'), trackOnly: document.getElementById('logbookEditTrackOnly').checked ? 'Yes' : '',
           invoiceNumber: val('logbookEditInvoiceNumber'), paymentMethod: val('logbookEditPaymentMethod'), subtotal: val('logbookEditSubtotal'),
           salesTax: val('logbookEditSalesTax'), cardLast4: val('logbookEditCardLast4').replace(/\D/g, '').slice(-4)
         },
@@ -7955,7 +8141,7 @@
         return [item.client, [times, hrs].filter(Boolean).join(' \u00b7 '), item.miles ? item.miles + ' mi' : ''].filter(Boolean).join(' - ');
       }
       if (item.type === 'mileage') return [item.client, String(item.status || '').toUpperCase() === 'OPEN' ? 'Open trip' : '', item.miles ? item.miles + ' mi' : '', item.reimbursed ? 'Reimbursed: ' + item.reimbursed : ''].filter(Boolean).join(' - ');
-      if (item.type === 'receipt') return [item.category, item.amount ? '$' + item.amount : '', item.trackOnly === 'Yes' ? 'Tracking only' : (item.reimbursable ? 'Reimbursable: ' + item.reimbursable : '')].filter(Boolean).join(' - ');
+      if (item.type === 'receipt') return [assetName(item.assetId), item.category, item.amount ? '$' + item.amount : '', item.trackOnly === 'Yes' ? 'Tracking only' : (item.reimbursable ? 'Reimbursable: ' + item.reimbursable : '')].filter(Boolean).join(' - ');
       if (item.type === 'note') return [item.client, item.site, item.status].filter(Boolean).join(' - ');
       if (item.type === 'income') return [money(item.amount), item.method, item.form1099 === 'Yes' ? '1099 expected' : ''].filter(Boolean).join(' - ');
       if (item.type === 'taxpay') return [money(item.amount), [item.taxYear, item.period].filter(Boolean).join(' ')].filter(Boolean).join(' - ');
@@ -8003,6 +8189,7 @@
         addDetail(rows, 'Card Last 4', item.cardLast4);
         addDetail(rows, 'Category', item.category);
         addDetail(rows, 'Reimbursable', item.reimbursable);
+        addDetail(rows, "What's It For", assetName(item.assetId));
         addDetail(rows, 'Tracking Only', item.trackOnly === 'Yes' ? 'Yes, not a tax expense' : '');
         addDetail(rows, 'Notes', item.notes);
         if (item.fileUrl) rows.push('<div><strong>Receipt / Invoice File:</strong> <a href="' + escapeAttr(item.fileUrl) + '" target="_blank" rel="noopener">Open upload</a></div>');
@@ -8701,6 +8888,7 @@
       setReceiptValueFromDraft('receiptPaymentMethod', draft.paymentMethod || 'Unknown');
       setReceiptValueFromDraft('receiptCardLast4', draft.cardLast4);
       setReceiptValueFromDraft('receiptCategory', draft.category);
+      updateVehicleCostHint();
       setReceiptValueFromDraft('receiptClient', draft.client);
       setReceiptValueFromDraft('receiptSite', draft.site);
       setReceiptValueFromDraft('receiptReimbursable', draft.reimbursable || 'Unknown');
@@ -8953,6 +9141,9 @@
       document.getElementById('receiptReimbursable').value = 'Unknown';
       document.getElementById('receiptTrackOnly').checked = false;
       document.getElementById('receiptCategory').value = 'Materials';
+      receiptTrackAuto = false;
+      fillAssetSelect('receiptAsset', '');
+      updateVehicleCostHint();
       resetReceiptAiState(true);
     }
 
