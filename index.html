@@ -2044,6 +2044,8 @@
       background: rgba(255, 250, 240, 0.85); color: var(--primary-dark);
       cursor: pointer; text-transform: none; letter-spacing: 0;
     }
+    .receipt-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    .receipt-pick .btn { width: 100%; min-height: 44px; margin: 0; padding: 0 6px; white-space: nowrap; }
     .file-drop:active { transform: translateY(1px); }
     .file-drop.has-file { border-style: solid; border-color: var(--primary); background: #fff6e8; }
     .file-drop-icon { width: 30px; height: 30px; flex-basis: 30px; color: var(--primary); }
@@ -2799,8 +2801,13 @@
         <button id="receiptModeManual" type="button" onclick="setReceiptMode('manual')">Manual</button>
       </div>
       <label>Receipt / Invoice Photos or PDFs</label>
-      <label class="file-drop" for="receiptFile"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Add receipt photos</span><span class="file-drop-name" data-file-name-for="receiptFile" data-empty-text="Camera, photos, or PDF">Camera, photos, or PDF</span></span></label>
-      <input id="receiptFile" class="file-input-hidden" type="file" accept="image/*,application/pdf" capture="environment" multiple onchange="handleReceiptFileChange()">
+      <div class="file-drop" onclick="pickReceiptFrom('gallery')"><span class="ui-icon icon-note-photo file-drop-icon" aria-hidden="true"></span><span class="file-drop-copy"><span class="file-drop-title">Add receipt photos</span><span class="file-drop-name" data-file-name-for="receiptFile" data-empty-text="Nothing added yet">Nothing added yet</span></span></div>
+      <div class="receipt-pick" role="group" aria-label="Add receipt photos">
+        <button class="btn secondary" type="button" onclick="pickReceiptFrom('camera')">Camera</button>
+        <button class="btn secondary" type="button" onclick="pickReceiptFrom('gallery')">Gallery</button>
+        <button class="btn secondary" type="button" onclick="pickReceiptFrom('file')">PDF / File</button>
+      </div>
+      <input id="receiptFile" class="file-input-hidden" type="file" accept="image/*,application/pdf" multiple onchange="handleReceiptFileChange()">
       <div class="actions compact-actions hidden" id="receiptAiActions">
         <button class="btn" id="receiptAiButton" type="button" onclick="generateReceiptAiDraft()">Generate AI Draft</button>
         <button class="btn secondary compact hidden" id="receiptAiDiscardButton" type="button" onclick="discardReceiptAiDraft()">Clear AI Draft</button>
@@ -3703,7 +3710,7 @@
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
     const RECEIPT_CONTEXT_KEY = 'banditoTaxitoReceiptContext_v036';
-    const UI_VERSION = 'v1.18.0';
+    const UI_VERSION = 'v1.18.1';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -8662,6 +8669,17 @@
       }
       if (normalized === 'manual') resetReceiptAiState(false);
       if (fromUser) toast(normalized === 'ai' ? 'Receipt mode saved: AI Capture.' : 'Receipt mode saved: Manual.');
+    }
+
+    // v1.18.1: phones pick camera, gallery or files from these attributes, so set them before opening.
+    // One input keeps everything after the pick (AI read, save, clear) the same.
+    function pickReceiptFrom(source) {
+      const input = document.getElementById('receiptFile');
+      input.accept = source === 'file' ? 'application/pdf,image/*' : 'image/*';
+      input.multiple = source !== 'camera';
+      if (source === 'camera') input.setAttribute('capture', 'environment');
+      else input.removeAttribute('capture');
+      input.click();
     }
 
     function handleReceiptFileChange() {
