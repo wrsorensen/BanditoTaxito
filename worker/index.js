@@ -8,7 +8,7 @@
  * from the request body.
  */
 
-const API_VERSION = 'api-v1.13.0';
+const API_VERSION = 'api-v1.14.0';
 
 // api-v1.5.0: Request access (copied from PV Dogleg). People who sign in but are not on the
 // list send a request; the admin gets an email alert and approves or denies in Settings > Users.
@@ -356,6 +356,7 @@ async function handleAction(env, ctx, user, action, payload) {
   if (action === 'reportData' || action === 'getReportData') return { ok: true, report: await getReportData(env, user, payload) };
   if (action === 'calendarRange') return { ok: true, calendar: await getCalendarRange(env, user, payload) };
   if (action === 'taxEstimateData') return { ok: true, data: await getTaxEstimateData(env, user, payload) };
+  if (action === 'checkDuplicate') return { ok: true, matches: await findDuplicates(env, user, payload.type, payload.record) };
   if (action === 'workForIncome') return { ok: true, work: await getWorkForIncome(env, user) };
 
   if (action === 'updateLogbookEntry') return updateLogbookEntry(env, user, payload);
@@ -1487,7 +1488,7 @@ async function getReportData(env, user, payload) {
     expenseByCategory: buildExpenseByCategory(taxReceipts),
     trackingOnly: { count: trackingReceipts.length, total: round2(trackingReceipts.reduce((sum, r) => sum + reportNumber(r.amount), 0)) },
     reimbursements: buildReimbursementSummary(taxReceipts),
-    reviewFlags: buildReportReviewFlags(work, taxReceipts, mileage),
+    reviewFlags: (await buildDuplicateFlags(env, user, inRange)).concat(buildReportReviewFlags(work, taxReceipts, mileage)),
     missingInfo: buildReportMissingInfo(work, taxReceipts, mileage),
     work: sortReportRows(work),
     receipts: sortReportRows(receipts),
@@ -1495,6 +1496,124 @@ async function getReportData(env, user, payload) {
     taxNotes: sortReportRows(taxNotes),
     taxPayments: sortReportRows(taxPayments)
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Possible duplicates (api-v1.14.0)                                   */
+/* ------------------------------------------------------------------ */
+
+// Only ever a warning: nothing is blocked, merged or deleted. `day` groups records that can match by date.
+const DUPLICATE_TYPES = {
+  receipt: { table: 'receipts', map: mapReceipt, bucket: 'Receipt', same: (a, b) => a.amount !== '' && a.amount === b.amount && sameName(a.name, b.name, true) },
+  income: { table: 'income', map: mapIncome, bucket: 'Income', same: (a, b) => a.amount !== '' && a.amount === b.amount && sameName(a.name, b.name, false) },
+  taxPayment: { table: 'tax_payments', map: mapTaxPayment, bucket: 'Tax payment', same: (a, b) => a.amount !== '' && a.amount === b.amount && a.name === b.name },
+  mileage: { table: 'mileage', map: mapMileage, bucket: 'Mileage', same: sameTrip },
+  workLog: { table: 'work_log', map: mapWork, bucket: 'Work', same: sameWork }
+};
+
+function nameKey(value) {
+  return clean(value).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+// "Shell" matches "SHELL #4021". With blankOk, a missing name matches anything.
+function sameName(a, b, blankOk) {
+  if (a === b) return true;
+  if (!a || !b) return blankOk;
+  const short = a.length < b.length ? a : b;
+  const long = a.length < b.length ? b : a;
+  return short.length >= 3 && long.startsWith(short);
+}
+
+function sameTrip(a, b) {
+  if (a.start !== '' && a.end !== '' && a.start === b.start && a.end === b.end) return true;
+  return !!a.from && !!a.to && a.miles !== '' && a.from === b.from && a.to === b.to && a.miles === b.miles;
+}
+
+function sameWork(a, b) {
+  if (!(a.site || a.name) || a.site !== b.site || !sameName(a.name, b.name, true)) return false;
+  // Two clocked shifts on one day are fine unless the times overlap. A day rate bills the whole day.
+  if (!a.dayRate && !b.dayRate && a.blocks.length && b.blocks.length) {
+    return a.blocks.some((x) => b.blocks.some((y) => x[0] < y[1] && y[0] < x[1]));
+  }
+  return a.day <= b.lastDay && b.day <= a.lastDay;
+}
+
+// Comparable values for one record, from the same mapped shape the Logbook and reports use.
+function duplicateKey(type, r, env) {
+  const cents = (x) => { const n = toNumber(x); return n === '' ? '' : Math.round(n * 100); };
+  const key = { id: r.id, record: r, day: dateKey(r.date, env), amount: cents(r.amount), name: nameKey(r.vendor || r.payer) };
+  if (type === 'taxPayment') key.name = nameKey(r.agency) + '|' + nameKey(r.state);
+  if (type === 'mileage') {
+    Object.assign(key, { start: cents(r.startOdometer), end: cents(r.endOdometer), miles: cents(r.miles), from: nameKey(r.from), to: nameKey(r.to) });
+  }
+  if (type === 'workLog') {
+    const day = dateKey(r.workStartDate, env) || key.day;
+    const lastDay = dateKey(r.workEndDate, env) || day;
+    Object.assign(key, {
+      name: nameKey(r.client), site: nameKey(r.site), day: day, lastDay: lastDay < day ? day : lastDay,
+      dayRate: clean(r.payType).toLowerCase().indexOf('day') !== -1,
+      blocks: (r.timeBlocks || []).map((b) => [Date.parse(b.start), Date.parse(b.end)]).filter((b) => b[1] > b[0])
+    });
+  }
+  return key;
+}
+
+async function duplicateKeys(env, user, type) {
+  const rule = DUPLICATE_TYPES[type];
+  return (await allRows(env, user, rule.table, ' ORDER BY rowid')).map((r) => duplicateKey(type, rule.map(r), env)).filter((k) => k.day);
+}
+
+// What the app shows for a match: "Shell, $62.10, Dec 20, 2026".
+function duplicateLabel(type, key) {
+  const r = key.record;
+  const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  const parts = [clean(r.title)];
+  if (r.amount) parts.push('$' + Number(r.amount).toFixed(2));
+  if (type === 'mileage' && r.miles) parts.push(r.miles + ' miles');
+  parts.push(day(key.day) + (key.lastDay && key.lastDay !== key.day ? ' to ' + day(key.lastDay) : ''));
+  return parts.filter(Boolean).join(', ');
+}
+
+// Read-only: saved records that look like the one about to be saved (app field names, as in `save`).
+async function findDuplicates(env, user, type, record) {
+  if (!Object.prototype.hasOwnProperty.call(DUPLICATE_TYPES, type)) return [];
+  const p = record || {};
+  const mapped = Object.assign({}, p, {
+    id: validRecordId(p.receiptId || p.incomeId || p.paymentId || p.mileageId || p.entryId),
+    date: p.receiptDate || p.paidDate || p.tripDate || p.workDate,
+    miles: clean(p.miles) !== '' ? p.miles : calculateMiles(toNumber(p.startOdometer), toNumber(p.endOdometer)),
+    timeBlocks: p.startTime ? [{ start: p.startTime, end: p.endTime }] : []
+  });
+  const mine = duplicateKey(type, mapped, env);
+  if (!mine.day) return [];
+  const rule = DUPLICATE_TYPES[type];
+  return (await duplicateKeys(env, user, type))
+    .filter((k) => k.id !== mine.id && (type === 'workLog' || k.day === mine.day) && rule.same(mine, k))
+    .map((k) => ({ id: k.id, label: duplicateLabel(type, k) }));
+}
+
+// One flag per extra copy dated in the report range. The first copy is not flagged, unless its match is outside the range.
+async function buildDuplicateFlags(env, user, inRange) {
+  const flags = [];
+  for (const type of Object.keys(DUPLICATE_TYPES)) {
+    const rule = DUPLICATE_TYPES[type];
+    const seen = new Map();
+    // Tracking-only receipts are not counted, so they can't double an expense.
+    const keys = (await duplicateKeys(env, user, type)).filter((k) => !k.record.trackOnly);
+    keys.forEach((k) => {
+      const group = type === 'workLog' ? 'all' : k.day;
+      const earlier = seen.get(group) || [];
+      const match = earlier.find((e) => rule.same(k, e));
+      if (match) {
+        const flagged = inRange(k.record.date || k.day) ? k : (inRange(match.record.date || match.day) ? match : null);
+        const other = flagged === k ? match : k;
+        if (flagged) addFlag(flags, flagged.record, rule.bucket, 'Possible duplicate of: ' + duplicateLabel(type, other));
+      }
+      earlier.push(k);
+      seen.set(group, earlier);
+    });
+  }
+  return flags;
 }
 
 function sortReportRows(rows) {

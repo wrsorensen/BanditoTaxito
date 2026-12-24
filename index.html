@@ -2092,6 +2092,10 @@
     }
 
     /* ---------- v1.3.1 ---------- */
+    /* Covers the form for the moment the duplicate check runs, so a second tap can't save twice. */
+    .duplicate-check { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .25); }
+    .duplicate-check.hidden { display: none; }
+    .duplicate-check span { padding: 12px 18px; border-radius: 12px; background: #2b241c; color: #fff; font-size: 15px; }
     .app-confirm-overlay {
       position: fixed; inset: 0; z-index: 60;
       display: grid; align-items: center; justify-items: center; padding: 18px;
@@ -3544,6 +3548,7 @@
     </div>
   </div>
 
+  <div id="duplicateCheck" class="duplicate-check hidden" role="status"><span>Checking...</span></div>
   <div id="appConfirm" class="app-confirm-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmText">
     <div class="app-confirm-sheet">
       <h2 class="app-confirm-title" id="appConfirmTitle">Are you sure?</h2>
@@ -3719,7 +3724,7 @@
     const DASHBOARD_ORDER_KEY = 'banditoTaxitoDashboardOrder_v026';
     const LOGBOOK_PREFS_KEY = 'banditoTaxitoLogbookPrefs_v038';
     const RECEIPT_MODE_KEY = 'banditoTaxitoReceiptMode_v034';
-    const UI_VERSION = 'v1.18.2';
+    const UI_VERSION = 'v1.19.0';
     const LOADING_LINES = [
       'Checking the trail...',
       'Guarding the stack...',
@@ -5300,11 +5305,13 @@
         billableDays: val('hitchBillableDays') || calculateBillableDaysClient(start, end),
         rate: val('hitchRate')
       };
-      submitOrQueue('workLog', payload, 'Hitch saved.');
-      ['startSite', 'hitchNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
-      document.getElementById('hitchStartDate').value = '';
-      viewSnapshot = null;
-      showView('homeView');
+      checkDuplicateThen('workLog', payload, function() {
+        submitOrQueue('workLog', payload, 'Hitch saved.');
+        ['startSite', 'hitchNotes'].forEach(function(id) { document.getElementById(id).value = ''; });
+        document.getElementById('hitchStartDate').value = '';
+        viewSnapshot = null;
+        showView('homeView');
+      });
     }
 
     /* ---------- In-app choice dialog (3+ answers) ---------- */
@@ -5508,13 +5515,17 @@
         return;
       }
 
-      submitOrQueue('workLog', payload, 'Work log saved.');
-      localStorage.removeItem(SESSION_KEY);
-      dropWorkSessionOnServer();
-      renderActiveSession();
-      renderWeeklyReview(appState.weeklyReview || {});
-      clearEndForm();
-      showView('homeView');
+      const finish = function() {
+        submitOrQueue('workLog', payload, 'Work log saved.');
+        localStorage.removeItem(SESSION_KEY);
+        dropWorkSessionOnServer();
+        renderActiveSession();
+        renderWeeklyReview(appState.weeklyReview || {});
+        clearEndForm();
+        showView('homeView');
+      };
+      // A reopened log adds time to the same record, so it can't be a second copy.
+      if (payload.reopenEntryId) finish(); else checkDuplicateThen('workLog', payload, finish);
     }
 
     function saveReceiptForm() {
@@ -5545,12 +5556,14 @@
 
       if (!completeReceiptMissingFields(payload, fileInput)) return;
 
-      readOptionalFiles(fileInput, function(filePayloads) {
-        if (filePayloads.length === 1) payload.file = filePayloads[0];
-        if (filePayloads.length > 1) payload.files = filePayloads;
-        submitOrQueue('receipt', payload, 'Receipt sent.');
-        clearReceiptForm();
-        showView('homeView');
+      checkDuplicateThen('receipt', payload, function() {
+        readOptionalFiles(fileInput, function(filePayloads) {
+          if (filePayloads.length === 1) payload.file = filePayloads[0];
+          if (filePayloads.length > 1) payload.files = filePayloads;
+          submitOrQueue('receipt', payload, 'Receipt sent.');
+          clearReceiptForm();
+          showView('homeView');
+        });
       });
     }
 
@@ -5590,9 +5603,11 @@
         return;
       }
 
-      submitOrQueue('mileage', payload, 'Mileage sent.');
-      clearMileageForm();
-      showView('homeView');
+      checkDuplicateThen('mileage', payload, function() {
+        submitOrQueue('mileage', payload, 'Mileage sent.');
+        clearMileageForm();
+        showView('homeView');
+      });
     }
 
     function finishMileageSession(resumeId) {
@@ -5616,17 +5631,24 @@
         status: 'Complete'
       };
 
-      postToGas('updateLogbookEntry', { type: 'mileage', id: resumeId, updates: updates, source: UI_VERSION + ' Mileage' }).then(function() {
-        localStorage.removeItem(MILEAGE_SESSION_KEY);
-        renderActiveMileageSession();
-        toast('Trip finished. Nice work, Bandito.');
-        window.setTimeout(refreshWeeklyReview, 1500);
-        if (!document.getElementById('logbookView').classList.contains('hidden')) window.setTimeout(refreshLogbook, 1500);
-        clearMileageForm();
-        showView('homeView');
-      }).catch(function(err) {
-        toast('Could not finish trip. Try again once online.');
-        console.error(err);
+      const record = {
+        mileageId: resumeId, tripDate: (active && active.tripDate) || val('mileageDate'),
+        startOdometer: startOdometer, endOdometer: endOdometer, miles: miles,
+        from: (active && active.from) || val('mileageFrom'), to: updates.to
+      };
+      checkDuplicateThen('mileage', record, function() {
+        postToGas('updateLogbookEntry', { type: 'mileage', id: resumeId, updates: updates, source: UI_VERSION + ' Mileage' }).then(function() {
+          localStorage.removeItem(MILEAGE_SESSION_KEY);
+          renderActiveMileageSession();
+          toast('Trip finished. Nice work, Bandito.');
+          window.setTimeout(refreshWeeklyReview, 1500);
+          if (!document.getElementById('logbookView').classList.contains('hidden')) window.setTimeout(refreshLogbook, 1500);
+          clearMileageForm();
+          showView('homeView');
+        }).catch(function(err) {
+          toast('Could not finish trip. Try again once online.');
+          console.error(err);
+        });
       });
     }
 
@@ -5728,9 +5750,11 @@
         workEntryId: incomeWorkId,
         notes: val('incomeNotes')
       };
-      submitOrQueue('income', payload, 'Income saved.');
-      clearIncomeForm();
-      showView(yearEndAfterSave(['nec', 'k']) ? 'docsView' : 'homeView');
+      checkDuplicateThen('income', payload, function() {
+        submitOrQueue('income', payload, 'Income saved.');
+        clearIncomeForm();
+        showView(yearEndAfterSave(['nec', 'k']) ? 'docsView' : 'homeView');
+      });
     }
 
     function taxProfileState() {
@@ -5775,10 +5799,12 @@
         period: val('taxPayPeriod'),
         notes: val('taxPayNotes')
       };
-      submitOrQueue('taxPayment', payload, 'Tax payment saved.');
-      clearTaxPaymentForm();
-      const fromEst = viewStack[viewStack.length - 2] === 'estimateView';
-      showView(yearEndAfterSave(['est']) ? 'docsView' : (fromEst ? 'estimateView' : 'homeView'));
+      checkDuplicateThen('taxPayment', payload, function() {
+        submitOrQueue('taxPayment', payload, 'Tax payment saved.');
+        clearTaxPaymentForm();
+        const fromEst = viewStack[viewStack.length - 2] === 'estimateView';
+        showView(yearEndAfterSave(['est']) ? 'docsView' : (fromEst ? 'estimateView' : 'homeView'));
+      });
     }
 
     function clearIncomeForm() {
@@ -6898,10 +6924,46 @@
         });
     }
 
+    // v1.19.0: asks the server whether this entry looks like one already saved, then runs save().
+    // Only a warning: offline, slow or failed checks save as usual (the tax report flags duplicates later).
+    let duplicateCheckBusy = false;
+    function checkDuplicateThen(type, record, save) {
+      if (duplicateCheckBusy) return;
+      if (!navigator.onLine) { save(); return; }
+      const blocker = document.getElementById('duplicateCheck');
+      const release = function() {
+        duplicateCheckBusy = false;
+        blocker.classList.add('hidden');
+      };
+      duplicateCheckBusy = true;
+      blocker.classList.remove('hidden');
+      apiFetch('POST', 'checkDuplicate', { type: type, record: record }, 5000).then(function(data) {
+        return (data && data.matches) || [];
+      }).catch(function(err) {
+        console.error(err);
+        return [];
+      }).then(function(matches) {
+        release();
+        if (!matches.length) { save(); return; }
+        const more = matches.length - 1;
+        appConfirm({
+          title: 'Already saved?',
+          text: 'This looks like one you already have: ' + matches[0].label + (more ? ' (and ' + more + ' more)' : '') + '.',
+          ok: 'Save anyway', cancel: 'Go back'
+        }).then(function(yes) { if (yes) save(); });
+      });
+    }
+
     function submitOrQueue(type, payload, successMessage) {
       if (!navigator.onLine) {
         queueItem(type, payload);
         toast('Offline. Saved to queue.');
+        return;
+      }
+      // The duplicate check may have just started a sign-in redirect: keep the entry on the phone.
+      if (signInRedirectStarted) {
+        queueItem(type, payload);
+        toast('Saved to queue. Sign in to send it.');
         return;
       }
 
